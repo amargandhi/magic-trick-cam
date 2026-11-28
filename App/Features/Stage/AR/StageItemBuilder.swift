@@ -295,7 +295,8 @@ enum StageItemBuilder {
 
     /// Dark night sky with a few hundred stars and a faint glow at the horizon.
     private static func starfieldImage() -> CGImage? {
-        let w = 1024, h = 752
+        // Twice the other backgrounds: it fills a tall phone screen, and stars must stay sharp when enlarged.
+        let w = 2048, h = 1504
         return drawImage(width: w, height: h) { c in
             verticalGradient(c, top: color(0.01, 0.01, 0.06), bottom: color(0.06, 0.08, 0.22), height: h, width: w)
             var seed: UInt64 = 0x5EED
@@ -303,7 +304,7 @@ enum StageItemBuilder {
                 seed = seed &* 6364136223846793005 &+ 1442695040888963407
                 return Double(seed >> 11) / Double(1 << 53)
             }
-            for _ in 0..<420 {
+            for _ in 0..<1100 {
                 let x = next() * Double(w), y = next() * Double(h)
                 let r = 0.6 + pow(next(), 4) * 3.2
                 let b = 0.55 + next() * 0.45
@@ -311,12 +312,12 @@ enum StageItemBuilder {
                 c.fillEllipse(in: CGRect(x: x - r, y: y - r, width: 2 * r, height: 2 * r))
             }
             // A couple of bright stars with a soft halo.
-            for _ in 0..<6 {
+            for _ in 0..<14 {
                 let x = next() * Double(w), y = Double(h) * (0.35 + next() * 0.6)
                 c.setFillColor(color(0.8, 0.85, 1, 0.12))
-                c.fillEllipse(in: CGRect(x: x - 12, y: y - 12, width: 24, height: 24))
+                c.fillEllipse(in: CGRect(x: x - 18, y: y - 18, width: 36, height: 36))
                 c.setFillColor(color(1, 1, 1))
-                c.fillEllipse(in: CGRect(x: x - 3, y: y - 3, width: 6, height: 6))
+                c.fillEllipse(in: CGRect(x: x - 4, y: y - 4, width: 8, height: 8))
             }
         }
     }
