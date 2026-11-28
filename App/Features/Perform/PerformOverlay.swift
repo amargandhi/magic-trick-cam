@@ -1,5 +1,5 @@
 //  PerformOverlay.swift
-//  Perform over the live stage: one step (prop the phone up), a 5-second countdown, a screen recording with
+//  Perform over the live stage: one step (prop the phone up), a 3-second countdown, a screen recording with
 //  nothing of ours on screen (the take is a screen recording, so anything drawn would be in the video), then
 //  share or save the video and go back to setup.
 
@@ -99,7 +99,7 @@ struct PerformOverlay: View {
             VStack(alignment: .leading, spacing: Tokens.Space.md) {
                 Label("Prop the phone up with the back camera facing your stage.", systemImage: "iphone.rear.camera")
                     .font(Tokens.Typo.headline)
-                Text("Recording starts first, then a 5-second countdown gives you time to step into frame. Tap the screen to stop.")
+                Text("Recording starts first, then a 3-second countdown gives you time to step into frame. Tap the screen to stop.")
                     .font(Tokens.Typo.prose)
                     .foregroundStyle(.secondary)
             }
@@ -228,7 +228,7 @@ struct PerformOverlay: View {
 
     // MARK: Actions
 
-    /// Recording starts first (ReplayKit may ask for consent), then a 5-second countdown, then cues begin
+    /// Recording starts first (ReplayKit may ask for consent), then a 3-second countdown, then cues begin
     /// from the opening state.
     private func start(recording wantsRecording: Bool = true) {
         switch phase {

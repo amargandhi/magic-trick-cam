@@ -195,6 +195,23 @@ nonisolated enum CueEngine {
 
 // MARK: Store
 
+nonisolated enum StageCamera: String, Sendable, Codable {
+    case back, front
+}
+
+nonisolated enum CameraSwitchError: Error, Equatable {
+    case unsupported, notTracking, timedOut, stageLost
+
+    var message: String {
+        switch self {
+        case .unsupported: "This iPhone cannot track the room with the front camera."
+        case .notTracking: "The camera is still finding its place. Keep the phone still and try again."
+        case .timedOut: "The camera could not find its place. Keep the phone still and try again."
+        case .stageLost: "The room was lost while switching cameras. Place your items again."
+        }
+    }
+}
+
 nonisolated enum StageMode: Sendable, Equatable {
     /// Placing and editing: hidden items show as ghosts so you can see where they are.
     case setup
@@ -205,6 +222,10 @@ nonisolated enum StageMode: Sendable, Equatable {
 /// The AR stage. One instance lives for the whole app run, under both the setup and the perform screens,
 /// because closing the AR session loses every placed item.
 protocol StageRendering: AnyObject {
+    var supportsFrontCamera: Bool { get }
+    var backgroundsWorkOnFrontCamera: Bool { get }
+    func switchCamera(to camera: StageCamera) async throws
+
     /// Put an object where the reticle is (false when the reticle is not on a surface). A background needs
     /// no surface and always succeeds.
     func place(_ item: StageItem) -> Bool
@@ -223,6 +244,11 @@ nonisolated struct GestureStamp: Equatable, Sendable {
 
 @Observable
 final class StageStore {
+    private(set) var camera: StageCamera = .back
+    private(set) var isSwitchingCamera = false
+    var supportsFrontCamera: Bool { renderer?.supportsFrontCamera ?? false }
+    var backgroundsWorkOnFrontCamera: Bool { renderer?.backgroundsWorkOnFrontCamera ?? false }
+
     private(set) var items: [StageItem] = []
     private(set) var visible: Set<UUID> = []
     private(set) var mode: StageMode = .setup
@@ -240,10 +266,34 @@ final class StageStore {
     // Held strongly on purpose: the stage must outlive every screen change, or the placed items are lost.
     @ObservationIgnored private var renderer: (any StageRendering)?
     @ObservationIgnored private var generation = 0
+    /// The triggers to offer a new item first, best first. The app sets this from which remotes are connected,
+    /// so with AirPods in and no Watch a new item starts on Nod head, not on a wrist gesture that cannot arrive.
+    @ObservationIgnored var triggerPreference: (() -> [WristGesture])?
 
     func attach(_ renderer: any StageRendering) {
         self.renderer = renderer
         renderer.setMode(mode)
+    }
+
+    /// Switches the performing camera and returns a reason the person can act on if it fails.
+    @discardableResult
+    func switchCamera(to newCamera: StageCamera) async -> CameraSwitchError? {
+        guard newCamera != camera else { return nil }
+        guard !isSwitchingCamera else { return .notTracking }
+        guard let renderer else { return .unsupported }
+
+        isSwitchingCamera = true
+        defer { isSwitchingCamera = false }
+        do {
+            try await renderer.switchCamera(to: newCamera)
+            camera = newCamera
+            if newCamera == .front { canPlace = false }
+            return nil
+        } catch let error as CameraSwitchError {
+            return error
+        } catch {
+            return .stageLost
+        }
     }
 
     func item(_ id: UUID?) -> StageItem? {
@@ -317,7 +367,8 @@ final class StageStore {
         let used = Set(items.compactMap { item -> WristGesture? in
             if case let .gesture(gesture) = item.start { gesture } else { nil }
         })
-        return [.raise, .turn, .tap].first { !used.contains($0) } ?? .raise
+        let order = triggerPreference?() ?? [.raise, .turn, .tap]
+        return order.first { !used.contains($0) } ?? order.first ?? .raise
     }
 
     // MARK: Running

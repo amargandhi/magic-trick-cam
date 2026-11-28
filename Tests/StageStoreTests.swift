@@ -74,6 +74,32 @@ struct StageStoreTests {
         ])
     }
 
+    @Test func switchingToTheFrontCameraDisablesPlacement() async {
+        let store = StageStore()
+        store.attach(Renderer())
+        store.canPlace = true
+
+        let error = await store.switchCamera(to: .front)
+
+        #expect(error == nil)
+        #expect(store.camera == .front)
+        #expect(!store.canPlace)
+        #expect(!store.isSwitchingCamera)
+    }
+
+    @Test func aFailedCameraSwitchKeepsTheBackCamera() async {
+        let store = StageStore()
+        let renderer = Renderer()
+        renderer.cameraSwitchError = .timedOut
+        store.attach(renderer)
+
+        let error = await store.switchCamera(to: .front)
+
+        #expect(error == .timedOut)
+        #expect(store.camera == .back)
+        #expect(!store.isSwitchingCamera)
+    }
+
     private final class Renderer: StageRendering {
         enum Call: Equatable {
             case place(UUID)
@@ -84,6 +110,13 @@ struct StageStoreTests {
         }
 
         private(set) var calls: [Call] = []
+        let supportsFrontCamera = true
+        let backgroundsWorkOnFrontCamera = true
+        var cameraSwitchError: CameraSwitchError?
+
+        func switchCamera(to camera: StageCamera) async throws {
+            if let cameraSwitchError { throw cameraSwitchError }
+        }
 
         func place(_ item: StageItem) -> Bool {
             calls.append(.place(item.id))

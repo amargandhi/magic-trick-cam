@@ -15,3 +15,6 @@ xcuserdata/
 Config/Secrets.xcconfig
 
 .DS_Store
+
+# Local device notes (hold a device identifier): never commit
+prompts/device-setup-codex.md

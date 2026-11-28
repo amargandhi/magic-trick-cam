@@ -27,6 +27,13 @@ struct MagicTrickCamApp: App {
                 .onAppear { [stage] in
                     watchLink.onGesture = { stage.handle($0) }
                     headLink.onGesture = { stage.handle($0) }
+                    stage.triggerPreference = { [watchLink, headLink] in
+                        let wrist: [WristGesture] = [.raise, .turn, .tap]
+                        let head: [WristGesture] = [.nod, .shake]
+                        if watchLink.status() == .live { return wrist + head }
+                        if headLink.status() == .live { return head + wrist }
+                        return wrist + head
+                    }
                     if !AppEnvironment.isRunningTests { headLink.start() }
                 }
                 .task { await purchases.start() }

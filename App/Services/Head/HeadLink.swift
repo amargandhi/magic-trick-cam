@@ -40,9 +40,12 @@ final class HeadLink {
     private let receiver = HeadReceiver()
     private let haptic = UIImpactFeedbackGenerator(style: .light)
     private let staleAfter: TimeInterval = 2
+    #if DEBUG
+    private let log = HeadMotionLog()
+    #endif
 
     init() {
-        receiver.onSample = { [weak self] pitch, yaw, time in self?.receive(pitch: pitch, yaw: yaw, time: time) }
+        receiver.onSample = { [weak self] pitch, yaw, roll, time in self?.receive(pitch: pitch, yaw: yaw, roll: roll, time: time) }
         receiver.onConnection = { [weak self] connected in
             guard let self else { return }
             self.isConnected = connected
@@ -86,12 +89,16 @@ final class HeadLink {
         detector.reset()
     }
 
-    private func receive(pitch: Double, yaw: Double, time: TimeInterval) {
+    private func receive(pitch: Double, yaw: Double, roll: Double, time: TimeInterval) {
         guard isRunning else { return }
         lastSampleDate = .now
         pitchDegrees = pitch * 180 / .pi
         yawDegrees = yaw * 180 / .pi
-        guard let gesture = detector.process(pitch: pitch, yaw: yaw, time: time) else { return }
+        let fired = detector.process(pitch: pitch, yaw: yaw, time: time)
+        #if DEBUG
+        log.write(time: time, pitch: pitchDegrees, yaw: yawDegrees, roll: roll * 180 / .pi, event: fired?.rawValue)
+        #endif
+        guard let gesture = fired else { return }
         lastGesture = gesture
         lastGestureDate = .now
         if gesture == .nod { nodCount += 1 } else if gesture == .shake { shakeCount += 1 }
@@ -102,7 +109,7 @@ final class HeadLink {
 
 /// Owns the motion manager. Samples arrive on the main queue and are handed over as plain numbers.
 nonisolated final class HeadReceiver: NSObject, CMHeadphoneMotionManagerDelegate, @unchecked Sendable {
-    var onSample: (@MainActor (Double, Double, TimeInterval) -> Void)?
+    var onSample: (@MainActor (Double, Double, Double, TimeInterval) -> Void)?
     var onConnection: (@MainActor (Bool) -> Void)?
 
     private let manager = CMHeadphoneMotionManager()
@@ -131,8 +138,9 @@ nonisolated final class HeadReceiver: NSObject, CMHeadphoneMotionManagerDelegate
             guard let motion, self?.manager.isDeviceMotionActive == true else { return }
             let pitch = motion.attitude.pitch
             let yaw = motion.attitude.yaw
+            let roll = motion.attitude.roll
             let time = motion.timestamp
-            MainActor.assumeIsolated { handler?(pitch, yaw, time) }
+            MainActor.assumeIsolated { handler?(pitch, yaw, roll, time) }
         }
     }
 
@@ -149,3 +157,29 @@ nonisolated final class HeadReceiver: NSObject, CMHeadphoneMotionManagerDelegate
         }
     }
 }
+
+#if DEBUG
+/// Debug builds only: every head-motion sample goes to Documents/head-log.csv on the phone, so the nod and
+/// shake thresholds can be tuned from what real AirPods report. Starts afresh on each launch and stops at
+/// about five minutes of samples.
+final class HeadMotionLog {
+    private var handle: FileHandle?
+    private var lines = 0
+    private let limit = 20_000
+
+    init() {
+        guard let folder = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else { return }
+        let url = folder.appendingPathComponent("head-log.csv")
+        FileManager.default.createFile(atPath: url.path, contents: Data("time,pitch,yaw,roll,event\n".utf8))
+        handle = try? FileHandle(forWritingTo: url)
+        _ = try? handle?.seekToEnd()
+    }
+
+    func write(time: TimeInterval, pitch: Double, yaw: Double, roll: Double, event: String?) {
+        guard let handle, lines < limit else { return }
+        lines += 1
+        let line = String(format: "%.3f,%.1f,%.1f,%.1f,%@\n", time, pitch, yaw, roll, event ?? "")
+        try? handle.write(contentsOf: Data(line.utf8))
+    }
+}
+#endif

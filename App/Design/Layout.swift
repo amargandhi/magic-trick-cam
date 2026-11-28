@@ -26,7 +26,7 @@ nonisolated enum Layout {
     /// The 3-2-1 countdown disc.
     static let countdownDisc: CGFloat = 120
     /// Seconds between recording starting and the trick starting, to step into frame.
-    static let countdownSeconds = 5
+    static let countdownSeconds = 3
     /// How long the "heard a gesture" readout stays up, in seconds.
     /// Width of the controls column in landscape on a phone (the stage keeps the rest).
     static let sidePanelWidth: CGFloat = 340

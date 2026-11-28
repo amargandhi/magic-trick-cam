@@ -9,27 +9,27 @@ nonisolated struct HeadGestureDetector: Sendable {
     /// Every threshold in one place. Angles in degrees, times in seconds.
     enum Tuning {
         /// Nod: pitch moves at least this far from where it started...
-        static let nodDip = 12.0
+        static let nodDip = 9.0
         /// ...and comes back at least this fraction of the way...
         static let nodReturnFraction = 2.0 / 3.0
         /// ...within this long...
-        static let nodWindow = 0.8
+        static let nodWindow = 1.0
         /// ...while yaw moves less than this.
-        static let nodMaxYaw = 10.0
+        static let nodMaxYaw = 12.0
 
         /// Shake: yaw swings at least this far one way, then back past where it started...
-        static let shakeSwing = 15.0
+        static let shakeSwing = 12.0
         /// ...within this long...
-        static let shakeWindow = 1.0
+        static let shakeWindow = 1.2
         /// ...while pitch moves less than this.
-        static let shakeMaxPitch = 10.0
+        static let shakeMaxPitch = 12.0
 
         /// Nothing fires for this long after a gesture.
-        static let quiet = 1.0
+        static let quiet = 1.3
         /// How slowly the resting angle follows the head (time constant of the average).
         static let restTimeConstant = 1.0
         /// A nod must start from a settled head: within this of the resting pitch. Stops a slow look down firing.
-        static let settledPitch = 4.0
+        static let settledPitch = 6.0
         /// A gap in samples longer than this starts afresh.
         static let maxGap = 0.5
     }

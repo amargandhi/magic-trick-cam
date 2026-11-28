@@ -43,10 +43,12 @@ final class StageRenderer: NSObject, StageRendering {
     private var placed: [UUID: Placed] = [:]
     private var tweens: [UUID: Tween] = [:]
     private var mode: StageMode = .setup
+    private var activeCamera: StageCamera = .back
     private var selection: UUID?
-    private var reticle: Entity?
+    private var reticle: AnchorEntity?
     private var updates: (any Cancellable)?
-    private let ghostOpacity: Float = 0.35
+    /// A hidden object during setup: solid enough to see clearly in a real room, but visibly not "on".
+    private let ghostOpacity: Float = 0.8
     /// How far away a virtual background is drawn, in metres: beyond the performer and every placed object,
     /// so people (ARKit people occlusion) and objects always appear in front of it.
     private let backgroundDistance: Float = 20
@@ -59,6 +61,8 @@ final class StageRenderer: NSObject, StageRendering {
     private var simulatorFloor: Entity?
     #else
     private var lastHit: ARRaycastResult?
+    private weak var coachingOverlay: ARCoachingOverlayView?
+    private var isHandingOver = false
     #endif
 
     // MARK: Attach
@@ -71,7 +75,7 @@ final class StageRenderer: NSObject, StageRendering {
         _ = container
         store.attach(self)
         #if targetEnvironment(simulator)
-        store.canPlace = true
+        store.canPlace = activeCamera == .back
         #endif
     }
 
@@ -139,20 +143,25 @@ final class StageRenderer: NSObject, StageRendering {
         arView.scene.addAnchor(world)
     }
     #else
-    private func startSession(in view: UIView) {
+    private func worldTrackingConfiguration() -> ARWorldTrackingConfiguration {
         let config = ARWorldTrackingConfiguration()
         config.planeDetection = [.horizontal]
         config.environmentTexturing = .automatic
         if ARWorldTrackingConfiguration.supportsSceneReconstruction(.mesh) {
             config.sceneReconstruction = .mesh
-            arView.environment.sceneUnderstanding.options.insert(.occlusion)
         }
         if ARWorldTrackingConfiguration.supportsFrameSemantics(.personSegmentationWithDepth) {
             config.frameSemantics.insert(.personSegmentationWithDepth)
         }
-        arView.session.run(config)
+        return config
+    }
+
+    private func startSession(in view: UIView) {
+        arView.session.run(worldTrackingConfiguration(), options: [])
+        updateRoomOcclusion()
 
         let coaching = ARCoachingOverlayView()
+        coachingOverlay = coaching
         coaching.session = arView.session
         coaching.goal = .horizontalPlane
         coaching.activatesAutomatically = true
@@ -185,6 +194,7 @@ final class StageRenderer: NSObject, StageRendering {
     }
 
     private func updateReticle() {
+        guard activeCamera == .back, !isHandingOver else { return }
         let hit = mode == .setup ? raycastFromCentre() : nil
         lastHit = hit
         if let hit, let reticle {
@@ -254,7 +264,149 @@ final class StageRenderer: NSObject, StageRendering {
 
     // MARK: StageRendering
 
+    var supportsFrontCamera: Bool {
+        #if targetEnvironment(simulator)
+        true
+        #else
+        ARFaceTrackingConfiguration.isSupported && ARFaceTrackingConfiguration.supportsWorldTracking
+        #endif
+    }
+
+    var backgroundsWorkOnFrontCamera: Bool {
+        #if targetEnvironment(simulator)
+        true
+        #else
+        supportsFrontCamera && !Self.frontBackgroundSemantics.isEmpty
+        #endif
+    }
+
+    func switchCamera(to camera: StageCamera) async throws(CameraSwitchError) {
+        guard camera != activeCamera else { return }
+        #if targetEnvironment(simulator)
+        try? await Task.sleep(for: .milliseconds(600))
+        activeCamera = camera
+        store?.canPlace = camera == .back
+        #else
+        guard !isHandingOver, let arView,
+              let frame = arView.session.currentFrame, case .normal = frame.camera.trackingState,
+              let previousConfiguration = arView.session.configuration else { throw .notTracking }
+        if camera == .front, !supportsFrontCamera { throw .unsupported }
+
+        let oldCamera = frame.camera.transform
+        var oldTransforms: [UUID: simd_float4x4] = [:]
+        for (id, entry) in placed where entry.mover == nil {
+            oldTransforms[id] = entry.anchor.transformMatrix(relativeTo: nil)
+        }
+
+        isHandingOver = true
+        lastHit = nil
+        reticle?.isEnabled = false
+        store?.canPlace = false
+        coachingOverlay?.activatesAutomatically = false
+        coachingOverlay?.setActive(false, animated: false)
+        updateCameraDrawing()
+        defer {
+            // These anchors only hold screen-relative content, so they need a fresh origin in either world.
+            reticle?.reanchor(.world(transform: matrix_identity_float4x4), preservingWorldTransform: false)
+            for entry in placed.values where entry.mover != nil {
+                entry.anchor.reanchor(.world(transform: matrix_identity_float4x4), preservingWorldTransform: false)
+            }
+            isHandingOver = false
+            coachingOverlay?.activatesAutomatically = activeCamera == .back
+            updateCameraDrawing()
+        }
+
+        let nextConfiguration = configuration(for: camera)
+        let switchTimestamp = arView.session.currentFrame?.timestamp ?? frame.timestamp
+        arView.session.run(nextConfiguration, options: [])
+        if let newCamera = await settledCameraTransform(after: switchTimestamp),
+           let map = StageCameraHandover.oldToNew(oldCamera, newCamera) {
+            repinObjects(oldTransforms, using: map)
+            activeCamera = camera
+            return
+        }
+
+        let rollbackTimestamp = arView.session.currentFrame?.timestamp ?? frame.timestamp
+        arView.session.run(previousConfiguration, options: [])
+        // Finish recovery even if the caller stopped waiting after the session reset.
+        let restoredCamera = await Task { @MainActor in
+            await self.settledCameraTransform(after: rollbackTimestamp)
+        }.value
+        guard let restoredCamera, let map = StageCameraHandover.oldToNew(oldCamera, restoredCamera) else {
+            // The old coordinates are no longer valid. Hide those objects until they are placed again.
+            for id in oldTransforms.keys { placed[id]?.anchor.isEnabled = false }
+            throw .stageLost
+        }
+        repinObjects(oldTransforms, using: map)
+        throw .timedOut
+        #endif
+    }
+
+    #if !targetEnvironment(simulator)
+    private static let frontBackgroundSemantics: ARConfiguration.FrameSemantics = {
+        if ARFaceTrackingConfiguration.supportsFrameSemantics(.personSegmentationWithDepth) {
+            return .personSegmentationWithDepth
+        }
+        if ARFaceTrackingConfiguration.supportsFrameSemantics(.personSegmentation) {
+            return .personSegmentation
+        }
+        return []
+    }()
+
+    private func configuration(for camera: StageCamera) -> ARConfiguration {
+        if camera == .back { return worldTrackingConfiguration() }
+        let config = ARFaceTrackingConfiguration()
+        config.isWorldTrackingEnabled = true
+        config.frameSemantics = Self.frontBackgroundSemantics
+        return config
+    }
+
+    /// Use fresh frames so a stalled feed cannot count as steady tracking.
+    private func settledCameraTransform(after timestamp: TimeInterval) async -> simd_float4x4? {
+        let clock = ContinuousClock()
+        let deadline = clock.now + .seconds(8)
+        var lastTimestamp = timestamp
+        var normalSince: TimeInterval?
+        while clock.now < deadline {
+            guard (try? await Task.sleep(for: .milliseconds(50))) != nil, clock.now < deadline else { break }
+            guard let frame = arView.session.currentFrame else {
+                normalSince = nil
+                continue
+            }
+            guard frame.timestamp > lastTimestamp else { continue }
+            if frame.timestamp - lastTimestamp > 0.15 { normalSince = nil }
+            lastTimestamp = frame.timestamp
+            guard case .normal = frame.camera.trackingState else {
+                normalSince = nil
+                continue
+            }
+            let start = normalSince ?? frame.timestamp
+            normalSince = start
+            if frame.timestamp - start >= 0.5 { return frame.camera.transform }
+        }
+        return nil
+    }
+
+    /// Change the world target so RealityKit can anchor the existing entity in the new session.
+    private func repinObjects(_ oldTransforms: [UUID: simd_float4x4], using map: simd_float4x4) {
+        for (id, transform) in oldTransforms {
+            placed[id]?.anchor.reanchor(.world(transform: map * transform), preservingWorldTransform: false)
+        }
+    }
+
+    private func updateCameraDrawing() {
+        // Gate the mover so background cues and fades can keep running without covering the performer.
+        let drawBackgrounds = !isHandingOver && (activeCamera == .back || backgroundsWorkOnFrontCamera)
+        for entry in placed.values { entry.mover?.isEnabled = drawBackgrounds }
+        updateRoomOcclusion()
+    }
+    #endif
+
     func place(_ item: StageItem) -> Bool {
+        guard activeCamera == .back else { return false }
+        #if !targetEnvironment(simulator)
+        guard !isHandingOver else { return false }
+        #endif
         if item.kind.isBackdrop { return placeBackground(item) }
         guard let (transform, onWall) = placementTransform(for: item.kind) else { return false }
         let anchor = AnchorEntity(world: transform)
@@ -340,7 +492,7 @@ final class StageRenderer: NSObject, StageRendering {
         simulatorFloor?.isEnabled = !backgroundShowing
         #else
         guard ARWorldTrackingConfiguration.supportsSceneReconstruction(.mesh) else { return }
-        if backgroundShowing {
+        if backgroundShowing || isHandingOver || activeCamera == .front {
             arView.environment.sceneUnderstanding.options.remove(.occlusion)
         } else {
             arView.environment.sceneUnderstanding.options.insert(.occlusion)
