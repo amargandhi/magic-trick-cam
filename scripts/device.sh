@@ -4,6 +4,8 @@
 #   ./scripts/device.sh                 # the one connected iPhone
 #   DEVICE="<udid>" ./scripts/device.sh # pick one when several are connected
 #
+# This registers the connected iPhone on your developer team if it is not registered yet, and lets
+# Xcode create the development profiles for the app. Run it only when you mean to do that.
 # Needs: the iPhone plugged in, unlocked, trusted, with Developer Mode on; you signed in to Xcode
 # (Settings > Accounts); and your team id in Config/Secrets.xcconfig (DEVELOPMENT_TEAM = XXXXXXXXXX).
 # The Watch app is embedded in the iPhone app: after the install it appears on the paired Watch
@@ -71,6 +73,7 @@ if ! xcodebuild \
     -skipPackagePluginValidation \
     -onlyUsePackageVersionsFromResolvedFile \
     -allowProvisioningUpdates \
+    -allowProvisioningDeviceRegistration \
     -quiet \
     DEVELOPMENT_TEAM="$TEAM" \
     COMPILER_INDEX_STORE_ENABLE=NO \
