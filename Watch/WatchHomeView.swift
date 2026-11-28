@@ -1,6 +1,6 @@
 //  WatchHomeView.swift
-//  One screen: iPhone reachability, a large Tap button (also the double-tap hand gesture), Start/Stop to arm
-//  raise and turn, live angles for tuning, and a count per gesture.
+//  One screen: iPhone reachability, Start recording and Stop for the iPhone's Perform screen, a large Tap button
+//  (also the double-tap hand gesture), Start/Stop to arm raise and turn, live angles for tuning, and a count per gesture.
 
 import SwiftUI
 
@@ -19,6 +19,8 @@ struct WatchHomeView: View {
                     Text("Recording your move")
                         .font(.headline)
                 }
+
+                performance
 
                 Button {
                     sensors.tap()
@@ -65,6 +67,47 @@ struct WatchHomeView: View {
                 .font(.footnote.weight(.semibold))
                 .foregroundStyle(.orange)
                 .accessibilityHint("Open Magic Trick Cam on the iPhone. Gestures are not sent until it is reachable.")
+        }
+    }
+
+    /// Start recording and Stop for the iPhone's Perform screen. Both always show, because the iPhone does not
+    /// report back; a line under them says what the Watch last sent.
+    private var performance: some View {
+        VStack(spacing: 4) {
+            HStack(spacing: 4) {
+                Button {
+                    sensors.requestPerformance(start: true)
+                } label: {
+                    Label("Start recording", systemImage: "record.circle")
+                        .labelStyle(.titleAndIcon)
+                        .font(.footnote.weight(.semibold))
+                        .lineLimit(2)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                }
+                .tint(.red)
+                .accessibilityHint("Starts recording on the iPhone's Perform screen.")
+
+                Button {
+                    sensors.requestPerformance(start: false)
+                } label: {
+                    Label("Stop", systemImage: "stop.fill")
+                        .labelStyle(.titleAndIcon)
+                        .font(.footnote.weight(.semibold))
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                }
+                .accessibilityHint("Stops recording on the iPhone.")
+            }
+            .disabled(!sensors.isPhoneReachable)
+
+            if sensors.lastPerformDropped {
+                Text("Not sent: iPhone not reachable")
+                    .font(.footnote)
+                    .foregroundStyle(.orange)
+            } else if let start = sensors.lastPerformRequest {
+                Text(start ? "Start sent to iPhone" : "Stop sent to iPhone")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
         }
     }
 
