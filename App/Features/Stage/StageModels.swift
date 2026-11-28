@@ -270,6 +270,11 @@ final class StageStore {
     var canPlace = false
     /// The renderer sets this about twice a second on the back camera.
     var scan: StageScan = .starting
+    /// The renderer sets this about twice a second on the back camera: true when the placed objects are on
+    /// the screen side of the phone, which is where the front camera will see them. A person who switches to
+    /// the front camera while still pointing the back camera at their objects sees none of them, so the
+    /// front-camera step waits for this (turn the phone round first, then switch). True with no objects.
+    var itemsOnScreenSide = true
     /// The item being edited. The renderer sets it when the person taps an item in the room.
     var selection: UUID? {
         didSet { if selection != oldValue { renderer?.setSelection(selection) } }
