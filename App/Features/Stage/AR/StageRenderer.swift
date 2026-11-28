@@ -243,6 +243,20 @@ final class StageRenderer: NSObject, StageRendering {
         }
         #endif
         if store?.scan != scan { store?.scan = scan }
+        #if !targetEnvironment(simulator)
+        // Are the placed objects behind the back camera, on the screen side? (Camera space: +Z is behind the lens.)
+        var onScreenSide = true
+        let objects = placed.values.filter { $0.mover == nil }
+        if !objects.isEmpty, let frame = arView.session.currentFrame {
+            let view = simd_inverse(frame.camera.transform)
+            let depth = objects.reduce(Float(0)) { sum, entry in
+                let world = entry.anchor.position(relativeTo: nil)
+                return sum + (view * SIMD4<Float>(world, 1)).z
+            } / Float(objects.count)
+            onScreenSide = depth > 0.15
+        }
+        if store?.itemsOnScreenSide != onScreenSide { store?.itemsOnScreenSide = onScreenSide }
+        #endif
     }
 
     private func tick(_ dt: Double) {
