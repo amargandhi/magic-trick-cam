@@ -1,89 +1,107 @@
-//  WatchHomeView.swift
-//  One screen: iPhone reachability, Start recording and Stop for the iPhone's Perform screen, a large Tap button
-//  (also the double-tap hand gesture), Start/Stop to arm raise and turn, live angles for tuning, and a count per gesture.
-
 import SwiftUI
 
 struct WatchHomeView: View {
     @Environment(SensorSession.self) private var sensors
 
+    private let violet = Color(red: 0.46, green: 0.28, blue: 0.80)
+
     var body: some View {
-        ScrollView {
-            VStack(spacing: 8) {
-                reachability
-
-                if let count = sensors.moveCountdown {
-                    Text("Get ready… \(count)")
-                        .font(.headline.monospacedDigit())
-                } else if sensors.isRecordingMove {
-                    Text("Recording your move")
-                        .font(.headline)
-                }
-
-                performance
-
-                Button {
-                    sensors.tap()
-                } label: {
-                    Label(WristGesture.tap.title, systemImage: WristGesture.tap.symbol)
-                        .font(.title3.weight(.semibold))
-                        .frame(maxWidth: .infinity, minHeight: 56)
-                }
-                .buttonStyle(.borderedProminent)
-                .handGestureShortcut(.primaryAction)
-                .accessibilityHint("Sends a cue to the iPhone. Double-tap your fingers to press it.")
-
-                Button {
-                    Task { await sensors.toggle() }
-                } label: {
-                    Label(sensors.isRunning ? "Stop gestures" : "Start gestures",
-                          systemImage: sensors.isRunning ? "stop.fill" : "play.fill")
-                }
-                .tint(sensors.isRunning ? .red : .green)
-                .disabled(sensors.state == .starting)
-
-                if case .failed(let message) = sensors.state {
-                    Text(message)
-                        .font(.footnote)
-                        .foregroundStyle(.red)
-                }
-
-                angles
-                counts
+        TabView {
+            ScrollView {
+                remote
             }
-            .padding(.horizontal, 4)
+            ScrollView {
+                record
+            }
+            ScrollView {
+                tuning
+            }
         }
-        .navigationTitle("Magic Trick Cam")
+        .tabViewStyle(.verticalPage)
+        .scrollBounceBehavior(.basedOnSize)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            moveCaptureStatus
+        }
     }
 
-    @ViewBuilder
-    private var reachability: some View {
-        if sensors.isPhoneReachable {
-            Label("iPhone connected", systemImage: "iphone.radiowaves.left.and.right")
+    private var remote: some View {
+        VStack {
+            Label(remoteStatus, systemImage: "circle.fill")
+                .imageScale(.small)
                 .font(.footnote)
                 .foregroundStyle(.secondary)
-        } else {
-            Label("iPhone not reachable", systemImage: "iphone.slash")
-                .font(.footnote.weight(.semibold))
-                .foregroundStyle(.orange)
-                .accessibilityHint("Open Magic Trick Cam on the iPhone. Gestures are not sent until it is reachable.")
+                .accessibilityHint(sensors.isPhoneReachable ? "" :
+                    "Open Magic Trick Cam on the iPhone. Gestures are not sent until it is reachable.")
+
+            if sensors.isRunning {
+                tapButton
+                    .buttonStyle(.borderedProminent)
+                    .tint(violet)
+                armingButton
+                    .buttonStyle(.bordered)
+            } else {
+                armingButton
+                    .buttonStyle(.borderedProminent)
+                    .tint(violet)
+                tapButton
+                    .buttonStyle(.bordered)
+            }
+
+            if case .failed(let message) = sensors.state {
+                Text(message)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
         }
+        .padding(.horizontal)
     }
 
-    /// Start recording and Stop for the iPhone's Perform screen. Both always show, because the iPhone does not
-    /// report back; a line under them says what the Watch last sent.
-    private var performance: some View {
-        VStack(spacing: 4) {
-            HStack(spacing: 4) {
+    private var remoteStatus: String {
+        if !sensors.isPhoneReachable { return "iPhone not reachable" }
+        if sensors.state == .starting { return "Arming gestures…" }
+        return sensors.isRunning ? "iPhone connected" : "Tap Start to arm gestures"
+    }
+
+    private var tapButton: some View {
+        Button {
+            sensors.tap()
+        } label: {
+            Label("Tap", systemImage: WristGesture.tap.symbol)
+                .font(sensors.isRunning ? .headline : .body)
+                .frame(maxWidth: .infinity, minHeight: sensors.isRunning ? 56 : 44)
+        }
+        .handGestureShortcut(.primaryAction)
+        .accessibilityHint("Sends a cue to the iPhone. Double-tap your fingers to press it.")
+    }
+
+    private var armingButton: some View {
+        Button {
+            Task { await sensors.toggle() }
+        } label: {
+            Label(sensors.isRunning ? "Stop" : "Start",
+                  systemImage: sensors.isRunning ? "stop.fill" : "play.fill")
+                .font(sensors.isRunning ? .body : .headline)
+                .frame(maxWidth: .infinity, minHeight: sensors.isRunning ? 44 : 56)
+        }
+        .accessibilityLabel(sensors.isRunning ? "Stop gestures" : "Start gestures")
+        .disabled(sensors.state == .starting)
+    }
+
+    private var record: some View {
+        VStack {
+            Text(recordStatus)
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+
+            VStack {
                 Button {
                     sensors.requestPerformance(start: true)
                 } label: {
                     Label("Start recording", systemImage: "record.circle")
-                        .labelStyle(.titleAndIcon)
-                        .font(.footnote.weight(.semibold))
-                        .lineLimit(2)
+                        .font(.headline)
                         .frame(maxWidth: .infinity, minHeight: 44)
                 }
+                .buttonStyle(.borderedProminent)
                 .tint(.red)
                 .accessibilityHint("Starts recording on the iPhone's Perform screen.")
 
@@ -91,43 +109,55 @@ struct WatchHomeView: View {
                     sensors.requestPerformance(start: false)
                 } label: {
                     Label("Stop", systemImage: "stop.fill")
-                        .labelStyle(.titleAndIcon)
-                        .font(.footnote.weight(.semibold))
+                        .font(.headline)
                         .frame(maxWidth: .infinity, minHeight: 44)
                 }
+                .buttonStyle(.bordered)
                 .accessibilityHint("Stops recording on the iPhone.")
             }
             .disabled(!sensors.isPhoneReachable)
+        }
+        .padding(.horizontal)
+    }
 
-            if sensors.lastPerformDropped {
-                Text("Not sent: iPhone not reachable")
-                    .font(.footnote)
-                    .foregroundStyle(.orange)
-            } else if let start = sensors.lastPerformRequest {
-                Text(start ? "Start sent to iPhone" : "Stop sent to iPhone")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
+    private var recordStatus: String {
+        if sensors.lastPerformDropped { return "Not sent: iPhone not reachable" }
+        if let start = sensors.lastPerformRequest {
+            return start ? "Start sent to iPhone" : "Stop sent to iPhone"
+        }
+        return sensors.isPhoneReachable ? "iPhone connected" : "iPhone not reachable"
+    }
+
+    private var moveCaptureStatus: some View {
+        Group {
+            if let count = sensors.moveCountdown {
+                Text("Get ready… \(count)")
+                    .monospacedDigit()
+            } else if sensors.isRecordingMove {
+                Text("Recording your move")
             }
         }
+        .font(.footnote)
+        .foregroundStyle(.secondary)
+        .multilineTextAlignment(.center)
+        .padding(.horizontal)
     }
 
-    private var angles: some View {
-        HStack {
-            angle("Lift", sensors.elevationDegrees)
-            angle("Roll", sensors.rollDegrees)
-        }
-        .font(.footnote.monospacedDigit())
-        .opacity(sensors.isRunning ? 1 : 0.5)
-    }
+    private var tuning: some View {
+        VStack(alignment: .leading) {
+            Text("Tuning")
+                .font(.headline)
+                .accessibilityAddTraits(.isHeader)
 
-    private func angle(_ name: String, _ degrees: Double) -> some View {
-        Text("\(name) \(Int(degrees.rounded()))°")
-            .frame(maxWidth: .infinity)
-            .accessibilityLabel("\(name) \(Int(degrees.rounded())) degrees")
-    }
+            VStack(alignment: .leading) {
+                angle("Lift", sensors.elevationDegrees)
+                angle("Roll", sensors.rollDegrees)
+                Text("Move takes: \(sensors.wristMoveTakes)")
+                    .monospacedDigit()
+            }
 
-    private var counts: some View {
-        VStack(alignment: .leading, spacing: 2) {
+            Divider()
+
             ForEach(WristGesture.triggers) { gesture in
                 HStack {
                     Label(gesture.title, systemImage: gesture.symbol)
@@ -138,12 +168,22 @@ struct WatchHomeView: View {
                 .fontWeight(sensors.lastGesture == gesture ? .semibold : .regular)
                 .accessibilityElement(children: .combine)
             }
+
             if sensors.lastGestureDropped {
                 Text("Last cue not sent: iPhone not reachable")
-                    .foregroundStyle(.orange)
             }
         }
         .font(.footnote)
+        .foregroundStyle(.secondary)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal)
+    }
+
+    private func angle(_ name: String, _ degrees: Double) -> some View {
+        let rounded = Int(degrees.rounded())
+        return Text("\(name) \(rounded)°")
+            .monospacedDigit()
+            .accessibilityLabel("\(name) \(rounded) degrees")
     }
 }
 

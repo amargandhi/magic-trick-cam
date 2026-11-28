@@ -1,6 +1,6 @@
 //  ItemFlow.swift
 //  Adding to the scene, as one guided flow in a sheet over the live stage: What, Where, Action, Trigger.
-//  A background skips Where (it needs no surface) and Action (backgrounds fade). Tapping a placed item opens
+//  Backgrounds and worn accessories skip Where and Action. Tapping an item opens
 //  the same sheet at Action (or Trigger) to edit it, with Try it and Delete. The sheet lets the stage behind
 //  it stay live and touchable, and shrinks on Where so the reticle is in view.
 
@@ -33,13 +33,13 @@ struct ItemFlow: Identifiable, Equatable {
     static var add: ItemFlow { ItemFlow(step: .what) }
 
     static func edit(_ item: StageItem) -> ItemFlow {
-        ItemFlow(step: item.kind.isBackdrop ? .trigger : .action, kind: item.kind, itemID: item.id, isEditing: true)
+        ItemFlow(step: item.kind.needsPlacing ? .action : .trigger, kind: item.kind, itemID: item.id, isEditing: true)
     }
 
     /// The steps this item goes through, for the indicator and for Back.
     var steps: [Step] {
-        if isEditing { return kind.isBackdrop ? [.trigger] : [.action, .trigger] }
-        return kind.isBackdrop ? [.what, .trigger] : Step.allCases
+        if isEditing { return kind.needsPlacing ? [.action, .trigger] : [.trigger] }
+        return kind.needsPlacing ? Step.allCases : [.what, .trigger]
     }
 }
 
@@ -175,60 +175,88 @@ private struct StepIndicator: View {
 // MARK: Step 1, What
 
 private struct WhatStep: View {
+    private enum Category {
+        case objects, backgrounds, accessories
+
+        var choices: [ItemKind] {
+            switch self {
+            case .objects: ItemKind.objects
+            case .backgrounds: ItemKind.backdrops
+            case .accessories: ItemKind.accessories
+            }
+        }
+    }
+
     let flow: ItemFlow
     let update: (ItemFlow?) -> Void
     @Environment(StageStore.self) private var store
-    @State private var showsBackdrops = false
     @State private var kind: ItemKind = .topHat
+
+    private var category: Category {
+        if kind.isBackdrop { return .backgrounds }
+        if kind.isAccessory { return .accessories }
+        return .objects
+    }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Tokens.Space.md) {
-                Picker("Kind", selection: $showsBackdrops) {
-                    Text("Objects").tag(false)
-                    Text("Backgrounds").tag(true)
+                Picker("Kind", selection: Binding(
+                    get: { category },
+                    set: { selection in
+                        if selection != category, let first = selection.choices.first { kind = first }
+                    }
+                )) {
+                    Text("Objects").tag(Category.objects)
+                    Text("Backgrounds").tag(Category.backgrounds)
+                    Text("Accessories").tag(Category.accessories)
                 }
                 .pickerStyle(.segmented)
-                .onChange(of: showsBackdrops) { _, backdrops in
-                    kind = backdrops ? ItemKind.backdrops[0] : ItemKind.objects[0]
-                }
 
-                Text(showsBackdrops
-                     ? "A background fills the frame behind you, like a video-call background."
-                     : "An object sits on a floor or table in your room.")
-                    .font(Tokens.Typo.caption)
-                    .foregroundStyle(Tokens.Palette.ink2)
-                    .fixedSize(horizontal: false, vertical: true)
+                if !kind.isAccessory {
+                    Text(kind.isBackdrop
+                         ? "A background fills the frame behind you, like a video-call background."
+                         : "An object sits on a floor or table in your room.")
+                        .font(Tokens.Typo.caption)
+                        .foregroundStyle(Tokens.Palette.ink2)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
 
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Tokens.Space.sm, alignment: .top),
                                          count: Layout.kindColumns),
                           spacing: Tokens.Space.sm) {
-                    ForEach(showsBackdrops ? ItemKind.backdrops : ItemKind.objects) { choice in
+                    ForEach(category.choices) { choice in
                         KindTile(kind: choice, isSelected: choice == kind) { kind = choice }
                     }
                 }
                 .sensoryFeedback(Tokens.Haptic.select, trigger: kind)
+
+                if kind.isAccessory {
+                    Text("Worn accessories find you when switched on. Nothing to place.")
+                        .font(Tokens.Typo.caption)
+                        .foregroundStyle(Tokens.Palette.ink2)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
             .padding(.horizontal, Tokens.Space.lg)
             .padding(.vertical, Tokens.Space.md)
         }
         .background(Tokens.Palette.ground)
         .safeAreaInset(edge: .bottom) {
-            Button(kind.isBackdrop ? "Add \(kind.title.lowercased())" : "Next: place it") { next() }
+            Button(kind.needsPlacing ? "Next: place it" : "Add \(kind.title.lowercased())") { next() }
                 .primaryAction()
                 .padding(.horizontal, Tokens.Space.md)
                 .padding(.vertical, Tokens.Space.xs)
                 .background(Tokens.Palette.sheet)
                 .overlay(alignment: .top) { Divider() }
         }
-        .onAppear { kind = flow.kind; showsBackdrops = flow.kind.isBackdrop }
+        .onAppear { kind = flow.kind }
     }
 
     private func next() {
         var next = flow
         next.kind = kind
-        if kind.isBackdrop {
-            // A background needs no surface: add it now and go straight to its trigger.
+        if !kind.needsPlacing {
             guard let item = store.add(kind) else { return }
             next.itemID = item.id
             next.step = .trigger
@@ -418,6 +446,14 @@ private struct TriggerStep: View {
             let headLive = head.status(at: .now) == .live
             let leaders = store.possibleLeaders(for: item.id)
             Form {
+                if item.kind.isAccessory {
+                    Section {
+                        Text("It appears on your head when switched on. Link it to a background to fire both together.")
+                            .font(Tokens.Typo.caption)
+                            .foregroundStyle(Tokens.Palette.ink2)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
                 Section {
                     ForEach([WristGesture.raise, .turn, .tap]) { gesture in
                         gestureRow(gesture, item)

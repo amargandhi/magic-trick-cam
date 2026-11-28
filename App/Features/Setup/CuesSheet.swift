@@ -14,8 +14,8 @@ enum CueWords {
             let name = store.item(leader)?.name ?? "another item"
             trigger = delay > 0 ? "\(seconds(delay)) after \(name)" : "With \(name)"
         }
-        // Backgrounds always fade, so their effect is never named.
-        guard !item.kind.isBackdrop, item.effect != .appear else { return trigger }
+        // Only placed objects have a selectable action.
+        guard item.kind.needsPlacing, item.effect != .appear else { return trigger }
         return "\(trigger) · \(item.effect.title)"
     }
 
