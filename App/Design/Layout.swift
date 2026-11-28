@@ -36,7 +36,11 @@ nonisolated enum Layout {
     static let recordInner: CGFloat = 58
     static let recordRing: CGFloat = 4
     /// A prop in the setup strip (symbol tile with its name under it).
-    static let propTile: CGFloat = 60
+    static let propTile: CGFloat = 96
+    /// The side of a rendered prop thumbnail, in points (Quick Look renders it at the display scale).
+    static let propThumbnail: CGFloat = 96
+    /// The picture of a placed item in the scene's list.
+    static let propChip: CGFloat = 32
     /// The state dot beside a remote's icon in the status strip.
     static let statusDot: CGFloat = 6
     /// The add flow's sheet height on the Where step: short, so the reticle and the room stay in view.

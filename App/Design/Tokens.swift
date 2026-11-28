@@ -360,6 +360,13 @@ private nonisolated extension UIColor {
 public extension Tokens.Palette {
     /// The record control, and nothing else. Camera red, re-picked brighter for dark.
     static let record = Color(light: 0xD92D20, dark: 0xFF453A)
+    /// Background swatches in the What step: each virtual background in its own colour (content, not chrome).
+    static let swatchCurtain = Color(light: 0x7A1F2B, dark: 0x7A1F2B)
+    static let swatchNight = Color(light: 0x141B3C, dark: 0x1B2450)
+    static let swatchSpotlight = Color(light: 0x3A342A, dark: 0x3A342A)
+    static let swatchStudio = Color(light: 0x8C8F94, dark: 0x6F7277)
+    /// The symbol on a background swatch.
+    static let onSwatch = Color(light: 0xFFFFFF, dark: 0xFFFFFF)
     /// The ground of a grouped sheet, so a custom step matches the list steps beside it.
     static let ground = Color(uiColor: .systemGroupedBackground)
 }
