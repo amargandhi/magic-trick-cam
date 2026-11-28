@@ -13,7 +13,8 @@ import Observation
 /// Everything in the tray. Objects sit on a surface; backgrounds fill the whole frame behind the performer,
 /// like the virtual background in a video call (the cases keep the name "backdrop" in code).
 nonisolated enum ItemKind: String, Codable, Sendable, CaseIterable, Identifiable {
-    case topHat, crystalBall, playingCard, giftBox, balloon, tadaSign
+    // Objects, in tray order. Six are 3D models bundled as USDZ (see `modelFile`); the rest are built in code.
+    case rocket, topHat, rabbit, starWand, playingCard, crystalBall, giftBox, balloon, tadaSign
     case curtain, starfield, spotlight, studio
 
     var id: String { rawValue }
@@ -27,9 +28,12 @@ nonisolated enum ItemKind: String, Codable, Sendable, CaseIterable, Identifiable
 
     var title: String {
         switch self {
+        case .rocket: "Retro rocket"
         case .topHat: "Top hat"
-        case .crystalBall: "Crystal ball"
-        case .playingCard: "Playing card"
+        case .rabbit: "Rabbit"
+        case .starWand: "Star wand"
+        case .crystalBall: "Fortune crystal"
+        case .playingCard: "Ace fan"
         case .giftBox: "Gift box"
         case .balloon: "Balloon"
         case .tadaSign: "Ta-da sign"
@@ -43,8 +47,11 @@ nonisolated enum ItemKind: String, Codable, Sendable, CaseIterable, Identifiable
     /// SF Symbol for the tray and lists.
     var symbol: String {
         switch self {
+        case .rocket: "paperplane"
         case .topHat: "hat.widebrim"
-        case .crystalBall: "circle.circle"
+        case .rabbit: "hare"
+        case .starWand: "wand.and.stars"
+        case .crystalBall: "diamond"
         case .playingCard: "suit.spade"
         case .giftBox: "gift"
         case .balloon: "balloon"
@@ -56,22 +63,56 @@ nonisolated enum ItemKind: String, Codable, Sendable, CaseIterable, Identifiable
         }
     }
 
+    /// The bundled USDZ model for this object (file name without the extension), or nil when it is built in code.
+    var modelFile: String? {
+        switch self {
+        case .rocket: "RetroRocket"
+        case .topHat: "MagiciansHat"
+        case .rabbit: "MagicRabbit"
+        case .starWand: "StarWand"
+        case .playingCard: "AceFan"
+        case .crystalBall: "FortuneCrystal"
+        default: nil
+        }
+    }
+
+    /// The effect a new item of this kind starts with.
+    var defaultEffect: Effect {
+        switch self {
+        case .rocket: .flyIn
+        case .balloon: .float
+        default: .appear
+        }
+    }
+
     static var objects: [ItemKind] { allCases.filter { !$0.isBackdrop } }
     static var backdrops: [ItemKind] { allCases.filter(\.isBackdrop) }
 }
 
-/// How an item arrives. Only `appear` works today; the others are listed so the editor can show what is next.
+/// How an object arrives and leaves. A trigger still just switches the item on and off: the effect decides
+/// what "on" and "off" look like. Backgrounds always fade, whatever their effect.
 nonisolated enum Effect: String, Codable, Sendable, CaseIterable, Identifiable {
-    case appear, flyIn, followMe
+    case appear, flyIn, float, followMe
 
     var id: String { rawValue }
-    var isAvailable: Bool { self == .appear }
+    var isAvailable: Bool { self != .followMe }
 
     var title: String {
         switch self {
         case .appear: "Appear"
         case .flyIn: "Fly in"
+        case .float: "Float"
         case .followMe: "Follow me"
+        }
+    }
+
+    /// One line for the editor: what switching on and off looks like.
+    var detail: String {
+        switch self {
+        case .appear: "Pops in on its spot, and pops out."
+        case .flyIn: "Swoops in from out of frame and lands on its spot. Takes off when switched off."
+        case .float: "Pops in, rises and hovers above its spot."
+        case .followMe: "Stays above you as you move."
         }
     }
 }
@@ -222,7 +263,8 @@ final class StageStore {
             id: UUID(),
             kind: kind,
             name: count == 0 ? kind.title : "\(kind.title) \(count + 1)",
-            start: .gesture(nextFreeGesture())
+            start: .gesture(nextFreeGesture()),
+            effect: kind.defaultEffect
         )
         guard let renderer, renderer.place(item) else { return nil }
         items.append(item)
@@ -242,7 +284,10 @@ final class StageStore {
             item.start = items[index].start
         }
         if item.start != items[index].start { generation += 1 }   // drop delayed changes from the old rule
+        let effectChanged = item.effect != items[index].effect
         items[index] = item
+        // The renderer keeps its own copy of the effect: hand it the edited item, without animating.
+        if effectChanged { renderer?.setVisible(visible.contains(item.id), for: item, animated: false) }
         if item.kind.isBackdrop, item.startsVisible {
             for other in items.indices where other != index && items[other].kind.isBackdrop {
                 items[other].startsVisible = false

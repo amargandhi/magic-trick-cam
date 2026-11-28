@@ -1,6 +1,5 @@
 //  StageItemBuilder.swift
-//  Every stage item, built in code: RealityKit mesh generators, simple and physically based materials,
-//  and backdrop textures drawn as CGImages. No downloaded or bundled models.
+//  Bundled props, code-built fallbacks and backdrop textures drawn as CGImages.
 //  An object's origin is the point where it rests on the floor. A background is centred on its origin.
 //  Models face +Z, so turning the anchor towards the camera turns the item's front to the camera.
 
@@ -13,9 +12,28 @@ enum StageItemBuilder {
     /// its origin; the renderer scales it to fill the frame.
     static let backgroundAspect: Float = 1024.0 / 752.0
 
+    private static var templates: [ItemKind: Entity] = [:]
+    private static var hasStartedWarmUp = false
+
+    /// Load templates once so placing an item never waits for a model.
+    static func warmUp() async {
+        guard !hasStartedWarmUp else { return }
+        hasStartedWarmUp = true
+        for kind in ItemKind.allCases {
+            guard let name = kind.modelFile,
+                  let url = Bundle.main.url(forResource: name, withExtension: "usdz"),
+                  let template = try? await Entity(contentsOf: url) else { continue }
+            templates[kind] = template
+        }
+    }
+
     static func model(for kind: ItemKind) -> Entity {
-        switch kind {
+        if let template = templates[kind] { return template.clone(recursive: true) }
+        return switch kind {
+        case .rocket: rocket()
         case .topHat: topHat()
+        case .rabbit: rabbit()
+        case .starWand: starWand()
         case .crystalBall: crystalBall()
         case .playingCard: playingCard()
         case .giftBox: giftBox()
@@ -28,17 +46,64 @@ enum StageItemBuilder {
     /// Radius of the selection ring under an object.
     static func footprint(for kind: ItemKind) -> Float {
         switch kind {
-        case .topHat: 0.24
-        case .crystalBall: 0.18
-        case .playingCard: 0.19
+        case .rocket: 0.272
+        case .topHat: 0.258
+        case .rabbit: 0.165
+        case .starWand: 0.255
+        case .playingCard: 0.211
+        case .crystalBall: 0.146
         case .giftBox: 0.24
         case .balloon: 0.2
         case .tadaSign: 0.3
-        default: 0.3
+        case .curtain, .starfield, .spotlight, .studio: 0.3
         }
     }
 
     // MARK: Objects
+
+    private static func rocket() -> Entity {
+        let root = Entity()
+        let silver = pbr(UIColor(white: 0.8, alpha: 1), roughness: 0.3, metallic: 0.6)
+        let red = pbr(UIColor(red: 0.72, green: 0.08, blue: 0.12, alpha: 1), roughness: 0.35)
+        let body = ModelEntity(mesh: .generateCylinder(height: 0.36, radius: 0.11), materials: [silver])
+        body.position.y = 0.18
+        let nose = ModelEntity(mesh: .generateCone(height: 0.2, radius: 0.11), materials: [red])
+        nose.position.y = 0.46
+        root.addChild(body)
+        root.addChild(nose)
+        return root
+    }
+
+    private static func rabbit() -> Entity {
+        let root = Entity()
+        let fur = pbr(UIColor(white: 0.9, alpha: 1), roughness: 0.8)
+        let body = ModelEntity(mesh: .generateSphere(radius: 0.12), materials: [fur])
+        body.position.y = 0.12
+        let head = ModelEntity(mesh: .generateSphere(radius: 0.085), materials: [fur])
+        head.position = [0, 0.25, 0.06]
+        root.addChild(body)
+        root.addChild(head)
+        for x: Float in [-0.045, 0.045] {
+            let ear = ModelEntity(mesh: .generateSphere(radius: 0.075), materials: [fur])
+            ear.scale = [0.3, 1, 0.22]
+            ear.position = [x, 0.37, 0.055]
+            root.addChild(ear)
+        }
+        return root
+    }
+
+    private static func starWand() -> Entity {
+        let root = Entity()
+        let lacquer = pbr(UIColor(white: 0.09, alpha: 1), roughness: 0.35)
+        let gold = pbr(UIColor(red: 0.95, green: 0.78, blue: 0.25, alpha: 1), roughness: 0.3, metallic: 0.6)
+        let handle = ModelEntity(mesh: .generateCylinder(height: 0.42, radius: 0.012), materials: [lacquer])
+        handle.position.y = 0.21
+        let tip = ModelEntity(mesh: .generateSphere(radius: 0.045), materials: [gold])
+        tip.position.y = 0.455
+        root.addChild(handle)
+        root.addChild(tip)
+        return root
+    }
 
     private static func topHat() -> Entity {
         let root = Entity()

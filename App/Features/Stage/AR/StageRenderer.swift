@@ -18,17 +18,22 @@ final class StageRenderer: NSObject, StageRendering {
 
     private struct Placed {
         let anchor: AnchorEntity
-        /// Holds the model; scaled and faded by the Appear effect.
+        /// Holds the model so effects can move it without moving the anchor.
         let content: Entity
         let highlight: Entity
         let kind: ItemKind
+        var effect: Effect
         /// Backgrounds only: moved every frame so the image fills the frame, far behind everything else.
         var mover: Entity?
         var visible = false
+        var hoverTime: Double = 0
     }
 
     private struct Tween {
-        enum Kind { case scaleIn, scaleOut, fadeIn(from: Float), fadeOut(to: Float) }
+        enum Kind {
+            case scaleIn, scaleOut, fadeIn(from: Float), fadeOut(to: Float)
+            case fly(from: SIMD3<Float>, control: SIMD3<Float>), takeOff
+        }
         var kind: Kind
         var duration: Double
         var elapsed: Double = 0
@@ -49,7 +54,7 @@ final class StageRenderer: NSObject, StageRendering {
     private let backgroundOverscan: Float = 1.15
 
     #if targetEnvironment(simulator)
-    private var cameraPosition = SIMD3<Float>(0, 1.25, 2.7)
+    private var cameraPosition = SIMD3<Float>(0, 1.35, 3.4)
     private var objectSlot = 0
     private var simulatorFloor: Entity?
     #else
@@ -97,6 +102,7 @@ final class StageRenderer: NSObject, StageRendering {
         startSession(in: view)
         buildReticle()
         #endif
+        Task { await StageItemBuilder.warmUp() }
 
         updates = arView.scene.subscribe(to: SceneEvents.Update.self) { [weak self] event in
             self?.tick(event.deltaTime)
@@ -111,7 +117,7 @@ final class StageRenderer: NSObject, StageRendering {
 
         let camera = PerspectiveCamera()
         camera.camera.fieldOfViewInDegrees = 50
-        camera.look(at: [0, 0.45, -0.2], from: cameraPosition, relativeTo: nil)
+        camera.look(at: [0, 0.2, -0.3], from: cameraPosition, relativeTo: nil)
         world.addChild(camera)
 
         var floorMaterial = PhysicallyBasedMaterial()
@@ -203,6 +209,17 @@ final class StageRenderer: NSObject, StageRendering {
         updateReticle()
         #endif
         layoutBackgrounds()
+        let reduceMotion = UIAccessibility.isReduceMotionEnabled
+        for (id, var item) in placed {
+            guard item.mover == nil, item.visible, item.effect == .float, tweens[id] == nil else { continue }
+            item.hoverTime += dt
+            item.content.position.y = StageEffectMath.hoverHeight(time: item.hoverTime, reduceMotion: reduceMotion)
+            if !reduceMotion {
+                let angle = Float(item.hoverTime * 0.35)
+                item.content.orientation = simd_quatf(angle: angle, axis: [0, 1, 0])
+            }
+            placed[id] = item
+        }
         for (id, var tween) in tweens {
             guard let item = placed[id] else { tweens[id] = nil; continue }
             tween.elapsed += dt
@@ -212,6 +229,13 @@ final class StageRenderer: NSObject, StageRendering {
             case .scaleOut: item.content.scale = SIMD3(repeating: max(0.01, 1 - t * t))
             case let .fadeIn(from): setOpacity(from + (1 - from) * t, on: item.content)
             case let .fadeOut(to): setOpacity(1 + (to - 1) * t, on: item.content)
+            case let .fly(from, control):
+                item.content.position = StageEffectMath.flyPosition(t: t, from: from, control: control)
+                item.content.orientation = simd_quatf(angle: StageEffectMath.flySpin(t: t), axis: [0, 1, 0])
+            case .takeOff:
+                item.content.position.y = StageEffectMath.takeOffHeight(t: t)
+                item.content.orientation = simd_quatf(angle: StageEffectMath.takeOffSpin(t: t), axis: [0, 1, 0])
+                setOpacity(StageEffectMath.takeOffOpacity(t: t), on: item.content)
             }
             if t >= 1 {
                 tweens[id] = nil
@@ -245,7 +269,7 @@ final class StageRenderer: NSObject, StageRendering {
         anchor.name = item.id.uuidString
 
         arView.scene.addAnchor(anchor)
-        placed[item.id] = Placed(anchor: anchor, content: content, highlight: highlight, kind: item.kind)
+        placed[item.id] = Placed(anchor: anchor, content: content, highlight: highlight, kind: item.kind, effect: item.effect)
         applyState(item.id)
         return true
     }
@@ -261,7 +285,7 @@ final class StageRenderer: NSObject, StageRendering {
         anchor.addChild(mover)
         anchor.name = item.id.uuidString
         arView.scene.addAnchor(anchor)
-        placed[item.id] = Placed(anchor: anchor, content: content, highlight: Entity(), kind: item.kind, mover: mover)
+        placed[item.id] = Placed(anchor: anchor, content: content, highlight: Entity(), kind: item.kind, effect: item.effect, mover: mover)
         applyState(item.id)
         return true
     }
@@ -333,11 +357,14 @@ final class StageRenderer: NSObject, StageRendering {
     }
 
     func setVisible(_ visible: Bool, for item: StageItem, animated: Bool) {
-        guard placed[item.id] != nil else { return }
-        let wasVisible = placed[item.id]!.visible
-        placed[item.id]!.visible = visible
+        guard var entry = placed[item.id] else { return }
+        let wasVisible = entry.visible
+        if !wasVisible || entry.effect != item.effect { entry.hoverTime = 0 }
+        entry.effect = item.effect
+        entry.visible = visible
+        placed[item.id] = entry
         tweens[item.id] = nil
-        guard animated, visible != wasVisible, let entry = placed[item.id] else {
+        guard animated, visible != wasVisible else {
             applyState(item.id)
             return
         }
@@ -355,26 +382,53 @@ final class StageRenderer: NSObject, StageRendering {
             return
         }
         let reduceMotion = UIAccessibility.isReduceMotionEnabled
+        let finish: () -> Void = { [weak self] in self?.applyState(item.id) }
+        if entry.effect == .flyIn && !reduceMotion {
+            content.isEnabled = true
+            content.scale = .one
+            setOpacity(1, on: content)
+            if visible {
+                let from = flyStart(relativeTo: entry.anchor)
+                let control = from * 0.5 + SIMD3<Float>(0, 0.8, 0)
+                content.position = from
+                content.orientation = simd_quatf(angle: StageEffectMath.flySpin(t: 0), axis: [0, 1, 0])
+                tweens[item.id] = Tween(kind: .fly(from: from, control: control), duration: 0.9, completion: finish)
+            } else {
+                content.position = .zero
+                content.orientation = simd_quatf(angle: 0, axis: [0, 1, 0])
+                tweens[item.id] = Tween(kind: .takeOff, duration: 0.8, completion: finish)
+            }
+            return
+        }
         if visible {
             content.isEnabled = true
             if reduceMotion {
                 let from: Float = mode == .setup ? ghostOpacity : 0
                 content.scale = .one
                 setOpacity(from, on: content)
-                tweens[item.id] = Tween(kind: .fadeIn(from: from), duration: 0.3) { [weak self] in self?.applyState(item.id) }
+                tweens[item.id] = Tween(kind: .fadeIn(from: from), duration: 0.3, completion: finish)
             } else {
                 setOpacity(1, on: content)
                 content.scale = SIMD3(repeating: 0.01)
-                tweens[item.id] = Tween(kind: .scaleIn, duration: 0.35) { [weak self] in self?.applyState(item.id) }
+                tweens[item.id] = Tween(kind: .scaleIn, duration: 0.35, completion: finish)
             }
         } else {
             if reduceMotion {
                 let to: Float = mode == .setup ? ghostOpacity : 0
-                tweens[item.id] = Tween(kind: .fadeOut(to: to), duration: 0.25) { [weak self] in self?.applyState(item.id) }
+                tweens[item.id] = Tween(kind: .fadeOut(to: to), duration: 0.25, completion: finish)
             } else {
-                tweens[item.id] = Tween(kind: .scaleOut, duration: 0.2) { [weak self] in self?.applyState(item.id) }
+                tweens[item.id] = Tween(kind: .scaleOut, duration: 0.2, completion: finish)
             }
         }
+    }
+
+    /// Use the active camera's right so the approach comes from the right of the frame.
+    private func flyStart(relativeTo anchor: AnchorEntity) -> SIMD3<Float> {
+        let cameraRight = arView.cameraTransform.matrix.columns.0
+        let horizontal = SIMD3<Float>(cameraRight.x, 0, cameraRight.z)
+        let right = simd_length(horizontal) > 1e-4 ? simd_normalize(horizontal) : SIMD3<Float>(1, 0, 0)
+        let worldStart = anchor.position(relativeTo: nil) + right * 1.4 + SIMD3<Float>(0, 1.2, 0)
+        return anchor.convert(position: worldStart, from: nil)
     }
 
     func setMode(_ mode: StageMode) {
@@ -404,6 +458,9 @@ final class StageRenderer: NSObject, StageRendering {
             updateRoomOcclusion()
             return
         }
+        entry.content.position = .zero
+        entry.content.orientation = simd_quatf(angle: 0, axis: [0, 1, 0])
+        if !entry.visible { placed[id]?.hoverTime = 0 }
         switch mode {
         case .setup:
             entry.content.isEnabled = true
@@ -442,8 +499,10 @@ final class StageRenderer: NSObject, StageRendering {
     /// World transform for a new item and whether it sits flush on a wall. Nil when there is no surface.
     private func placementTransform(for kind: ItemKind) -> (float4x4, Bool)? {
         #if targetEnvironment(simulator)
+        // Centre first, then left, then right, so a single object sits in the middle of the frame.
         let column = objectSlot % 3, row = objectSlot / 3
-        let position: SIMD3<Float> = [Float(column - 1) * 0.5, 0, 0.25 - Float(row % 3) * 0.55]
+        let x: Float = [0, -0.42, 0.42][column]
+        let position: SIMD3<Float> = [x, 0, -0.3 - Float(row % 3) * 0.6]
         objectSlot += 1
         return (Self.transform(at: position, facing: cameraPosition), false)
         #else
