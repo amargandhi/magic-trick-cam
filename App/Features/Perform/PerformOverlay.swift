@@ -11,8 +11,13 @@ struct PerformOverlay: View {
 
     @Environment(StageStore.self) private var store
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+    @Environment(\.kitAccent) private var accent
+    @AppStorage(Layout.performCameraKey) private var performCamera: StageCamera = .back
     @State private var phase: Phase
     @State private var run: Task<Void, Never>?
+    /// Why the last camera switch failed, in words the person can act on.
+    @State private var cameraError: String?
 
     init(initialPhase: Phase = .ready, backToSetup: @escaping () -> Void) {
         self.backToSetup = backToSetup
@@ -21,6 +26,10 @@ struct PerformOverlay: View {
 
     enum Phase: Equatable {
         case ready
+        /// The camera is switching (to the front before a take, or back afterwards); the words say which.
+        case switching(String)
+        /// Switching back to the back camera after a front-camera take failed; the reason in plain words.
+        case switchBackFailed(String)
         /// Start was pressed; ReplayKit may be asking for consent. Further taps on Start are ignored.
         case starting
         case countdown(Int)
@@ -39,21 +48,11 @@ struct PerformOverlay: View {
             case .ready:
                 ready
             case .starting:
-                // Where the Start button was, so the middle of the stage stays clear.
-                VStack {
-                    Spacer()
-                    HStack(spacing: Tokens.Space.sm) {
-                        ProgressView()
-                        Text("Starting the recording").font(Tokens.Typo.headline)
-                    }
-                    .frame(maxWidth: .infinity, minHeight: Tokens.Space.touch)
-                    .padding(Tokens.Space.sm)
-                    .glassEffect(in: RoundedRectangle(cornerRadius: Tokens.Radius.glass))
-                    .accessibilityElement(children: .combine)
-                }
-                .frame(maxWidth: Layout.trayMaxWidth)
-                .padding(.horizontal, Tokens.Space.md)
-                .padding(.vertical, Tokens.Space.xs)
+                progressBar("Starting the recording")
+            case .switching(let words):
+                progressBar(words)
+            case .switchBackFailed(let reason):
+                switchBackFailed(reason)
             case .countdown(let n):
                 Text("\(n)")
                     .font(Tokens.Typo.dataLarge)
@@ -75,44 +74,170 @@ struct PerformOverlay: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .animation(Tokens.Motion.resolved(reduceMotion: reduceMotion), value: phase)
+        .animation(Tokens.Motion.resolved(reduceMotion: reduceMotion), value: cameraError)
         .onDisappear { run?.cancel() }
+        .cameraChrome()
+    }
+
+    /// The camera that will perform: the chosen one, or the back camera when the front cannot track the room.
+    private var chosenCamera: StageCamera {
+        store.supportsFrontCamera ? performCamera : .back
+    }
+
+    /// A one-line busy state where the Start button was, so the middle of the stage stays clear.
+    private func progressBar(_ words: String) -> some View {
+        VStack {
+            Spacer()
+            HStack(spacing: Tokens.Space.sm) {
+                ProgressView()
+                Text(words)
+                    .font(Tokens.Typo.headline)
+                    .foregroundStyle(Tokens.Palette.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, minHeight: Tokens.Space.touch)
+            .padding(Tokens.Space.sm)
+            .glassEffect(in: RoundedRectangle(cornerRadius: Tokens.Radius.glass))
+            .accessibilityElement(children: .combine)
+        }
+        .frame(maxWidth: Layout.trayMaxWidth)
+        .padding(.horizontal, Tokens.Space.md)
+        .padding(.vertical, Tokens.Space.xs)
     }
 
     // MARK: Phases
 
     private var ready: some View {
-        VStack(spacing: Tokens.Space.sm) {
-            HStack {
-                Button {
-                    backToSetup()
-                } label: {
-                    Label("Back to setup", systemImage: "chevron.backward")
-                        .font(Tokens.Typo.headline)
-                        .frame(minHeight: Tokens.Space.touch)
+        Group {
+            if verticalSizeClass == .compact {
+                HStack(alignment: .top, spacing: Tokens.Space.md) {
+                    readyTopBar.fixedSize()
+                    Spacer(minLength: 0)
+                    ScrollView(.vertical) { readyPanel }
+                        .scrollIndicators(.hidden)
+                        .defaultScrollAnchor(.bottom)
+                        .scrollBounceBehavior(.basedOnSize)
+                        .frame(width: Layout.sidePanelWidth)
                 }
-                .buttonStyle(.glass)
-                .tint(.primary)
-                Spacer()
-                WatchStatusChip()
+            } else {
+                VStack(spacing: Tokens.Space.sm) {
+                    readyTopBar
+                    Spacer()
+                    readyPanel
+                }
+                .frame(maxWidth: Layout.trayMaxWidth)
             }
-            Spacer()
-            VStack(alignment: .leading, spacing: Tokens.Space.md) {
-                Label("Prop the phone up with the back camera facing your stage.", systemImage: "iphone.rear.camera")
-                    .font(Tokens.Typo.headline)
-                Text("Recording starts first, then a 3-second countdown gives you time to step into frame. Tap the screen to stop.")
-                    .font(Tokens.Typo.prose)
-                    .foregroundStyle(.secondary)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(Tokens.Space.md)
-            .glassEffect(in: RoundedRectangle(cornerRadius: Tokens.Radius.glass))
-
-            Button("Start recording", systemImage: "record.circle") { start() }
-                .primaryAction()
         }
-        .frame(maxWidth: Layout.trayMaxWidth)
         .padding(.horizontal, Tokens.Space.md)
         .padding(.vertical, Tokens.Space.xs)
+    }
+
+    private var readyTopBar: some View {
+        HStack(spacing: Tokens.Space.sm) {
+            CameraIconButton(symbol: "chevron.backward", label: "Back to setup") { leave() }
+            Spacer(minLength: 0)
+            HStack(spacing: Tokens.Space.md) {
+                WatchIndicator()
+                AirPodsIndicator()
+            }
+            .padding(.horizontal, Tokens.Space.md)
+            .glassEffect(in: Capsule())
+        }
+    }
+
+    private var readyPanel: some View {
+        VStack(alignment: .leading, spacing: Tokens.Space.sm) {
+            HStack(spacing: Tokens.Space.xs) {
+                cameraChoice(.back)
+                cameraChoice(.front)
+            }
+
+            Label(chosenCamera == .front
+                  ? "Turn the phone round and prop it with the screen facing you. Keep it still, then press Start."
+                  : "Prop the phone up with the back camera facing your stage.",
+                  systemImage: chosenCamera.symbol)
+                .font(Tokens.Typo.headline)
+                .foregroundStyle(Tokens.Palette.ink)
+                .fixedSize(horizontal: false, vertical: true)
+
+            if !store.supportsFrontCamera {
+                note(CameraSwitchError.unsupported.message, symbol: "info.circle")
+            } else if chosenCamera == .front, !store.backgroundsWorkOnFrontCamera {
+                note("Backgrounds are off on the front camera on this phone.", symbol: "info.circle")
+            }
+            if let cameraError {
+                note(cameraError, symbol: "exclamationmark.triangle")
+                    .accessibilityAddTraits(.updatesFrequently)
+            }
+
+            Text("Recording starts first, then a \(Layout.countdownSeconds)-second countdown gives you time to step into frame. Tap the screen to stop.")
+                .font(Tokens.Typo.caption)
+                .foregroundStyle(Tokens.Palette.ink2)
+                .fixedSize(horizontal: false, vertical: true)
+
+            VStack(spacing: Tokens.Space.xxs) {
+                RecordButton(label: "Start recording",
+                             hint: "Recording starts, then a \(Layout.countdownSeconds)-second countdown") { start() }
+                Text("Start")
+                    .font(Tokens.Typo.caption)
+                    .foregroundStyle(Tokens.Palette.ink2)
+                    .accessibilityHidden(true)
+            }
+            .frame(maxWidth: .infinity)
+        }
+        .padding(Tokens.Space.md)
+        .glassEffect(in: RoundedRectangle(cornerRadius: Tokens.Radius.glass))
+    }
+
+    private func note(_ words: String, symbol: String) -> some View {
+        Label(words, systemImage: symbol)
+            .font(Tokens.Typo.caption)
+            .foregroundStyle(Tokens.Palette.ink)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    /// Back camera or Front camera. Selected: accent label on the soft accent wash, with a ring.
+    private func cameraChoice(_ camera: StageCamera) -> some View {
+        let isOn = chosenCamera == camera
+        let isEnabled = camera == .back || store.supportsFrontCamera
+        return Button {
+            performCamera = camera
+            cameraError = nil
+        } label: {
+            Label("\(camera.title) camera", systemImage: camera.symbol)
+                .font(Tokens.Typo.subhead)
+                .fontWeight(isOn ? .semibold : .regular)
+                .foregroundStyle(isOn ? AnyShapeStyle(accent.fill)
+                                 : AnyShapeStyle(isEnabled ? Tokens.Palette.ink : Tokens.Palette.ink3))
+                .frame(maxWidth: .infinity, minHeight: Tokens.Space.touch)
+                .background(isOn ? accent.soft : Color.clear, in: Capsule())
+                .overlay {
+                    Capsule().strokeBorder(isOn ? accent.fill : Tokens.Palette.line, lineWidth: Tokens.Stroke.selected)
+                }
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .disabled(!isEnabled)
+        .sensoryFeedback(Tokens.Haptic.select, trigger: performCamera)
+        .accessibilityAddTraits(isOn ? .isSelected : [])
+        .accessibilityHint(isEnabled ? "" : CameraSwitchError.unsupported.message)
+    }
+
+    private func switchBackFailed(_ reason: String) -> some View {
+        doneCard(title: "Couldn't switch back to the back camera.", message: reason, showsBack: false) {
+            Button("Try again", systemImage: "arrow.clockwise") { leave() }
+                .primaryAction()
+            Button {
+                store.setMode(.setup)
+                backToSetup()
+            } label: {
+                Label("Back to setup anyway", systemImage: "slider.horizontal.3")
+                    .font(Tokens.Typo.headline)
+                    .frame(maxWidth: .infinity, minHeight: Tokens.Space.touch)
+            }
+            .buttonStyle(.glass)
+            .tint(.primary)
+        }
     }
 
     /// While a recording is being captured nothing is drawn: only an invisible full-screen tap target that
@@ -199,27 +324,27 @@ struct PerformOverlay: View {
         }
     }
 
-    private func doneCard(title: String, message: String, @ViewBuilder action: () -> some View) -> some View {
+    private func doneCard(title: String, message: String, showsBack: Bool = true,
+                          @ViewBuilder action: () -> some View) -> some View {
         VStack(spacing: Tokens.Space.sm) {
             Spacer()
             VStack(alignment: .leading, spacing: Tokens.Space.xs) {
-                Text(title).font(Tokens.Typo.headline)
-                Text(message).font(Tokens.Typo.prose).foregroundStyle(.secondary)
+                Text(title).font(Tokens.Typo.headline).foregroundStyle(Tokens.Palette.ink)
+                Text(message).font(Tokens.Typo.prose).foregroundStyle(Tokens.Palette.ink2)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(Tokens.Space.md)
             .glassEffect(in: RoundedRectangle(cornerRadius: Tokens.Radius.glass))
             action()
-            Button {
-                store.setMode(.setup)
-                backToSetup()
-            } label: {
-                Label("Back to setup", systemImage: "slider.horizontal.3")
-                    .font(Tokens.Typo.headline)
-                    .frame(maxWidth: .infinity, minHeight: Tokens.Space.touch)
-            }
-            .buttonStyle(.glass)
+            if showsBack {
+                Button { leave() } label: {
+                    Label("Back to setup", systemImage: "slider.horizontal.3")
+                        .font(Tokens.Typo.headline)
+                        .frame(maxWidth: .infinity, minHeight: Tokens.Space.touch)
+                }
+                .buttonStyle(.glass)
                 .tint(.primary)
+            }
         }
         .frame(maxWidth: Layout.trayMaxWidth)
         .padding(.horizontal, Tokens.Space.md)
@@ -233,9 +358,51 @@ struct PerformOverlay: View {
     private func start(recording wantsRecording: Bool = true) {
         switch phase {
         case .ready, .finished, .notRecorded: break
-        default: return  // already starting, counting down, recording or saving
+        default: return  // already switching, starting, counting down, recording or saving
         }
-        // Set before any await, so a second tap on Start is ignored.
+        // From Ready, first move to the chosen camera if the stage is on the other one.
+        if phase == .ready, store.camera != chosenCamera {
+            let target = chosenCamera
+            cameraError = nil
+            // Set before any await, so a second tap on Start is ignored.
+            phase = .switching(target == .front
+                               ? "Switching to the front camera. Keep the phone still."
+                               : "Switching to the back camera. Keep the phone still.")
+            run?.cancel()
+            run = Task {
+                if let error = await store.switchCamera(to: target) {
+                    cameraError = error.message
+                    phase = .ready
+                    return
+                }
+                if Task.isCancelled { return }
+                begin(recording: wantsRecording)
+            }
+            return
+        }
+        begin(recording: wantsRecording)
+    }
+
+    /// Back to setup. After a front-camera take the stage switches back first, behind a busy state.
+    private func leave() {
+        run?.cancel()
+        guard store.camera == .front else {
+            if store.mode != .setup { store.setMode(.setup) }
+            backToSetup()
+            return
+        }
+        phase = .switching("Switching back. Keep the phone still.")
+        run = Task {
+            if store.mode != .setup { store.setMode(.setup) }
+            if let error = await store.switchCamera(to: .back) {
+                phase = .switchBackFailed(error.message)
+                return
+            }
+            backToSetup()
+        }
+    }
+
+    private func begin(recording wantsRecording: Bool) {
         phase = wantsRecording ? .starting : .countdown(Layout.countdownSeconds)
         run?.cancel()
         store.setMode(.perform)
