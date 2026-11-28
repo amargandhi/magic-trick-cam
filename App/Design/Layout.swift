@@ -43,6 +43,8 @@ nonisolated enum Layout {
     static let placeDetent = PresentationDetent.height(300)
     /// How dark the scrim under camera panels is (0 to 1), so text reads over any camera image.
     static let chromeScrim: Double = 0.55
+    /// Seconds the phone must stay turned (objects on the screen side) before switching to the front camera.
+    static let holdStill: Double = 1
     /// One bar of the add flow's step indicator.
     static let stepBar: CGFloat = 4
     /// Seconds of scanning before "Continue anyway" appears, so nobody is stuck on Make scene.

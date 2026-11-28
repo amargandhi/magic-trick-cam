@@ -1,7 +1,8 @@
 //  PerformOverlay.swift
-//  Perform over the live stage: one step (prop the phone up), a 3-second countdown, a screen recording with
-//  nothing of ours on screen (the take is a screen recording, so anything drawn would be in the video), then
-//  share or save the video and go back to setup.
+//  Perform over the live stage. Ready: choose the live camera (front needs the phone turned round first, which
+//  CameraSwitchPanel coaches), then Start on screen or from the Watch. A 3-second countdown, then a screen
+//  recording with nothing of ours on screen (anything drawn would be in the video). Tap, or Stop on the Watch,
+//  to finish; then share or save, redo (switching camera between takes if wanted), or go back to the scene.
 
 import ReplayKit
 import SwiftUI
@@ -10,14 +11,17 @@ struct PerformOverlay: View {
     let backToSetup: () -> Void
 
     @Environment(StageStore.self) private var store
+    @Environment(WatchLink.self) private var watch
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.verticalSizeClass) private var verticalSizeClass
-    @Environment(\.kitAccent) private var accent
-    @AppStorage(Layout.performCameraKey) private var performCamera: StageCamera = .back
     @State private var phase: Phase
     @State private var run: Task<Void, Never>?
+    /// The camera being switched to, while the switch panel is up (ready and between takes only).
+    @State private var cameraTarget: StageCamera?
     /// Why the last camera switch failed, in words the person can act on.
     @State private var cameraError: String?
+    /// The take was armed for the Watch, so the video starts with the wait before the countdown.
+    @State private var armedTake = false
 
     init(initialPhase: Phase = .ready, backToSetup: @escaping () -> Void) {
         self.backToSetup = backToSetup
@@ -26,12 +30,12 @@ struct PerformOverlay: View {
 
     enum Phase: Equatable {
         case ready
-        /// The camera is switching (to the front before a take, or back afterwards); the words say which.
+        /// A busy state in words (used by the debug route for a camera switch).
         case switching(String)
-        /// Switching back to the back camera after a front-camera take failed; the reason in plain words.
-        case switchBackFailed(String)
-        /// Start was pressed; ReplayKit may be asking for consent. Further taps on Start are ignored.
+        /// Start or Arm was pressed; ReplayKit may be asking for consent. Further presses are ignored.
         case starting
+        /// Recording, waiting for Start on the Watch. `capturing` is false in the Simulator.
+        case armed(capturing: Bool)
         case countdown(Int)
         /// `capturing` is false when performing without recording (refused, or the Simulator).
         case recording(since: Date, capturing: Bool)
@@ -46,16 +50,17 @@ struct PerformOverlay: View {
         ZStack {
             switch phase {
             case .ready:
-                ready
+                frame { readyPanel }
             case .starting:
-                progressBar("Starting the recording")
+                frame { busy("Starting the recording") }
             case .switching(let words):
-                progressBar(words)
-            case .switchBackFailed(let reason):
-                switchBackFailed(reason)
+                frame { busy(words) }
+            case .armed:
+                frame { armedPanel }
             case .countdown(let n):
                 Text("\(n)")
                     .font(Tokens.Typo.dataLarge)
+                    .foregroundStyle(Tokens.Palette.ink)
                     .frame(width: Layout.countdownDisc, height: Layout.countdownDisc)
                     .cameraPanel(Circle())
                     .contentTransition(.numericText(countsDown: true))
@@ -63,77 +68,56 @@ struct PerformOverlay: View {
             case .recording(let since, let capturing):
                 recording(since: since, capturing: capturing)
             case .stopping:
-                ProgressView("Saving the video")
-                    .padding(Tokens.Space.md)
-                    .cameraPanel(RoundedRectangle(cornerRadius: Tokens.Radius.glass))
+                frame { busy("Saving the video") }
             case .finished(let url):
-                finished(url: url)
+                frame { finished(url: url) }
             case .notRecorded(let reason):
-                notRecorded(reason)
+                frame { notRecorded(reason) }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .animation(Tokens.Motion.resolved(reduceMotion: reduceMotion), value: phase)
+        .animation(Tokens.Motion.resolved(reduceMotion: reduceMotion), value: cameraTarget)
         .animation(Tokens.Motion.resolved(reduceMotion: reduceMotion), value: cameraError)
         .onDisappear { run?.cancel() }
+        .onChange(of: watch.performStartRequests) { _, _ in watchStart() }
+        .onChange(of: watch.performStopRequests) { _, _ in
+            if case .recording = phase { stop() }
+        }
         .cameraChrome()
     }
 
-    /// The camera that will perform: the chosen one, or the back camera when the front cannot track the room.
-    private var chosenCamera: StageCamera {
-        store.supportsFrontCamera ? performCamera : .back
-    }
+    // MARK: Layout
 
-    /// A one-line busy state where the Start button was, so the middle of the stage stays clear.
-    private func progressBar(_ words: String) -> some View {
-        VStack {
-            Spacer()
-            HStack(spacing: Tokens.Space.sm) {
-                ProgressView()
-                Text(words)
-                    .font(Tokens.Typo.headline)
-                    .foregroundStyle(Tokens.Palette.ink)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .frame(maxWidth: .infinity, minHeight: Tokens.Space.touch)
-            .padding(Tokens.Space.sm)
-            .cameraPanel(RoundedRectangle(cornerRadius: Tokens.Radius.glass))
-            .accessibilityElement(children: .combine)
-        }
-        .frame(maxWidth: Layout.trayMaxWidth)
-        .padding(.horizontal, Tokens.Space.md)
-        .padding(.vertical, Tokens.Space.xs)
-    }
-
-    // MARK: Phases
-
-    private var ready: some View {
+    /// The top bar and the controls at the bottom edge, or in a trailing column in landscape.
+    private func frame(@ViewBuilder _ controls: () -> some View) -> some View {
         Group {
             if verticalSizeClass == .compact {
                 HStack(alignment: .top, spacing: Tokens.Space.md) {
-                    readyTopBar.fixedSize()
+                    topBar.fixedSize()
                     Spacer(minLength: 0)
-                    ScrollView(.vertical) { readyPanel }
+                    ScrollView(.vertical) { controls() }
                         .scrollIndicators(.hidden)
                         .defaultScrollAnchor(.bottom)
                         .scrollBounceBehavior(.basedOnSize)
                         .frame(width: Layout.sidePanelWidth)
                 }
             } else {
-                VStack(spacing: Tokens.Space.sm) {
-                    readyTopBar
-                    Spacer()
-                    readyPanel
+                VStack(spacing: Tokens.Space.md) {
+                    topBar
+                    Spacer(minLength: 0)
+                    controls()
                 }
                 .frame(maxWidth: Layout.trayMaxWidth)
             }
         }
         .padding(.horizontal, Tokens.Space.md)
         .padding(.vertical, Tokens.Space.xs)
+        .transition(.opacity)
     }
 
-    private var readyTopBar: some View {
-        // Same places as setup: remotes top-leading, and the way out top-trailing, like a camera's close.
+    /// Remotes top-leading, the way out top-trailing (hidden once recording has begun).
+    private var topBar: some View {
         HStack(spacing: Tokens.Space.sm) {
             HStack(spacing: Tokens.Space.md) {
                 WatchIndicator()
@@ -142,89 +126,153 @@ struct PerformOverlay: View {
             .padding(.horizontal, Tokens.Space.md)
             .cameraPanel(Capsule())
             Spacer(minLength: 0)
-            CameraIconButton(symbol: "xmark", label: "Back to the scene") { leave() }
+            if canLeave {
+                CameraIconButton(symbol: "xmark", label: "Back to the scene") { leave() }
+            }
         }
     }
 
-    private var readyPanel: some View {
-        VStack(spacing: Tokens.Space.md) {
-        VStack(alignment: .leading, spacing: Tokens.Space.sm) {
-            Picker("Camera", selection: Binding(
-                get: { chosenCamera },
-                set: { performCamera = $0; cameraError = nil }
-            )) {
-                Label("Back camera", systemImage: StageCamera.back.symbol).tag(StageCamera.back)
-                Label("Front camera", systemImage: StageCamera.front.symbol).tag(StageCamera.front)
-            }
-            .pickerStyle(.segmented)
-            .disabled(!store.supportsFrontCamera)
-            .sensoryFeedback(Tokens.Haptic.select, trigger: performCamera)
+    private var canLeave: Bool {
+        switch phase {
+        case .ready, .finished, .notRecorded: cameraTarget == nil
+        default: false
+        }
+    }
 
-            Label(chosenCamera == .front
-                  ? "Turn the phone round and prop it with the screen facing you. Keep it still, then press Start."
-                  : "Prop the phone up with the back camera facing your stage.",
-                  systemImage: chosenCamera.symbol)
+    private func busy(_ words: String) -> some View {
+        HStack(spacing: Tokens.Space.md) {
+            ProgressView()
+            Text(words)
                 .font(Tokens.Typo.headline)
                 .foregroundStyle(Tokens.Palette.ink)
                 .fixedSize(horizontal: false, vertical: true)
-
-            if !store.supportsFrontCamera {
-                note(CameraSwitchError.unsupported.message, symbol: "info.circle")
-            } else if chosenCamera == .front, !store.backgroundsWorkOnFrontCamera {
-                note("Backgrounds are off on the front camera on this phone.", symbol: "info.circle")
-            }
-            if let cameraError {
-                note(cameraError, symbol: "exclamationmark.triangle")
-                    .accessibilityAddTraits(.updatesFrequently)
-            }
-
-            Text("A \(Layout.countdownSeconds)-second countdown, then perform. Tap the screen to stop.")
-                .font(Tokens.Typo.body)
-                .foregroundStyle(Tokens.Palette.ink)
-                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
         }
-        .padding(Tokens.Space.md)
+        .padding(Tokens.Space.lg)
         .cameraPanel(RoundedRectangle(cornerRadius: Tokens.Radius.glass))
+        .accessibilityElement(children: .combine)
+    }
 
-            // The red control sits where Perform was on the scene, outside the card.
-            VStack(spacing: Tokens.Space.xxs) {
-                RecordButton(label: "Start recording",
-                             hint: "Recording starts, then a \(Layout.countdownSeconds)-second countdown") { start() }
-                Text("Start recording")
-                    .font(Tokens.Typo.headline)
-                    .foregroundStyle(Tokens.Palette.ink)
-                    .padding(.horizontal, Tokens.Space.sm)
-                    .padding(.vertical, Tokens.Space.xxs)
-                    .cameraPanel(Capsule())
-                    .accessibilityHidden(true)
+    // MARK: Ready
+
+    @ViewBuilder
+    private var readyPanel: some View {
+        if let cameraTarget {
+            switchPanel(cameraTarget)
+        } else {
+            VStack(spacing: Tokens.Space.lg) {
+                VStack(alignment: .leading, spacing: Tokens.Space.md) {
+                    cameraPicker
+                    VStack(alignment: .leading, spacing: Tokens.Space.xxs) {
+                        Text(store.camera == .front ? "Prop the phone up, screen facing your stage."
+                             : "Prop the phone up, back camera facing your stage.")
+                            .font(Tokens.Typo.headline)
+                            .foregroundStyle(Tokens.Palette.ink)
+                        Text("Start, then a \(Layout.countdownSeconds)-second countdown. Tap the screen or press Stop on your Watch to finish.")
+                            .font(Tokens.Typo.subhead)
+                            .foregroundStyle(Tokens.Palette.ink2)
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                    notes
+                }
+                .padding(Tokens.Space.lg)
+                .cameraPanel(RoundedRectangle(cornerRadius: Tokens.Radius.glass))
+
+                shutterRow(leading: {
+                    SecondaryCapsule(title: "Arm for Watch", symbol: "applewatch") { arm() }
+                        .accessibilityHint("Starts recording now, then waits for Start on your Watch")
+                }, label: "Start", action: { start() })
             }
-            .frame(maxWidth: .infinity)
+        }
+    }
+
+    /// The live camera. Choosing the other one opens the switch panel (turn first, for the front camera).
+    private var cameraPicker: some View {
+        Picker("Camera", selection: Binding(
+            get: { store.camera },
+            set: { target in
+                guard target != store.camera else { return }
+                cameraError = nil
+                cameraTarget = target
+            }
+        )) {
+            Text("Back camera").tag(StageCamera.back)
+            Text("Front camera").tag(StageCamera.front)
+        }
+        .pickerStyle(.segmented)
+        .disabled(!store.supportsFrontCamera || store.isSwitchingCamera)
+        .accessibilityHint(store.supportsFrontCamera ? "Switches the live camera" : CameraSwitchError.unsupported.message)
+    }
+
+    @ViewBuilder
+    private var notes: some View {
+        if !store.supportsFrontCamera {
+            note(CameraSwitchError.unsupported.message, symbol: "info.circle")
+        } else if store.camera == .front, !store.backgroundsWorkOnFrontCamera {
+            note("Backgrounds are off on the front camera on this phone.", symbol: "info.circle")
+        }
+        if let cameraError {
+            note(cameraError, symbol: "exclamationmark.triangle")
+                .accessibilityAddTraits(.updatesFrequently)
         }
     }
 
     private func note(_ words: String, symbol: String) -> some View {
         Label(words, systemImage: symbol)
-            .font(Tokens.Typo.caption)
+            .font(Tokens.Typo.subhead)
             .foregroundStyle(Tokens.Palette.ink)
             .fixedSize(horizontal: false, vertical: true)
     }
 
-    private func switchBackFailed(_ reason: String) -> some View {
-        doneCard(title: "Couldn't switch back to the back camera.", message: reason, showsBack: false) {
-            Button("Try again", systemImage: "arrow.clockwise") { leave() }
-                .primaryAction()
-            Button {
-                store.setMode(.setup)
-                backToSetup()
-            } label: {
-                Label("Back to the scene anyway", systemImage: "slider.horizontal.3")
-                    .font(Tokens.Typo.headline)
-                    .frame(maxWidth: .infinity, minHeight: Tokens.Space.touch)
-            }
-            .buttonStyle(.glass)
-            .tint(.primary)
+    private func switchPanel(_ target: StageCamera) -> some View {
+        CameraSwitchPanel(target: target, finished: { error in
+            cameraError = error?.message
+            cameraTarget = nil
+        }, cancel: { cameraTarget = nil })
+    }
+
+    /// The red control centred where Perform was on the scene, with a quieter action on the leading side.
+    private func shutterRow(@ViewBuilder leading: () -> some View, label: String, action: @escaping () -> Void) -> some View {
+        HStack(alignment: .center, spacing: Tokens.Space.sm) {
+            leading().frame(maxWidth: .infinity, alignment: .leading)
+            RecordButton(label: label == "Start" ? "Start recording" : label,
+                         hint: "Recording starts, then a \(Layout.countdownSeconds)-second countdown",
+                         action: action)
+            Color.clear.frame(maxWidth: .infinity, maxHeight: 1)
         }
     }
+
+    // MARK: Armed
+
+    private var armedPanel: some View {
+        VStack(spacing: Tokens.Space.lg) {
+            HStack(spacing: Tokens.Space.md) {
+                Image(systemName: "applewatch.radiowaves.left.and.right")
+                    .font(Tokens.Typo.title)
+                    .symbolEffect(.pulse, isActive: !reduceMotion)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: Tokens.Space.xxs) {
+                    Text("Armed. Press Start on your Watch.")
+                        .font(Tokens.Typo.headline)
+                    Text("Recording has begun. The countdown starts when you press Start.")
+                        .font(Tokens.Typo.subhead)
+                        .foregroundStyle(Tokens.Palette.ink2)
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+            }
+            .foregroundStyle(Tokens.Palette.ink)
+            .padding(Tokens.Space.lg)
+            .cameraPanel(RoundedRectangle(cornerRadius: Tokens.Radius.glass))
+            .accessibilityElement(children: .combine)
+
+            shutterRow(leading: {
+                SecondaryCapsule(title: "Cancel", symbol: "xmark") { disarm() }
+            }, label: "Start now", action: { watchStart(fromScreen: true) })
+        }
+    }
+
+    // MARK: Recording
 
     /// While a recording is being captured nothing is drawn: only an invisible full-screen tap target that
     /// stops it. Without recording, nothing is captured, so a small indicator shows.
@@ -245,6 +293,7 @@ struct PerformOverlay: View {
                                 .formatted(.time(pattern: .minuteSecond)))
                                 .font(Tokens.Typo.dataSmall)
                         }
+                        .foregroundStyle(Tokens.Palette.ink)
                         .padding(.horizontal, Tokens.Space.sm)
                         .padding(.vertical, Tokens.Space.xxs)
                         .cameraPanel(Capsule())
@@ -259,33 +308,46 @@ struct PerformOverlay: View {
             .accessibilityAction { stop() }
     }
 
+    // MARK: Finished
+
     @ViewBuilder
     private func finished(url: URL?) -> some View {
-        if let url {
-            doneCard(title: "Your trick is recorded.", message: "Share it, or choose Save Video to keep it in Photos. The first \(Layout.countdownSeconds) seconds are the countdown, which you can trim in Photos.") {
+        if let cameraTarget {
+            switchPanel(cameraTarget)
+        } else if let url {
+            doneCard(title: "Your trick is recorded.", message: finishedMessage) {
                 ShareLink(item: url, preview: SharePreview("Magic trick", image: Image(systemName: "video"))) {
-                    Label("Share or save", systemImage: "square.and.arrow.up")
+                    Label("Save or share", systemImage: "square.and.arrow.up")
+                        .frame(maxWidth: .infinity)
                 }
                 .primaryAction()
-                retakeButton
+                betweenTakes
             }
             .sensoryFeedback(Tokens.Haptic.success, trigger: url)
         } else {
             doneCard(title: "Performance finished.", message: Self.noVideoReason) {
-                Button("Redo", systemImage: "arrow.counterclockwise") { start() }
-                    .primaryAction()
+                betweenTakes
             }
         }
     }
 
-    private var retakeButton: some View {
-        Button { start() } label: {
-            Label("Redo", systemImage: "arrow.counterclockwise")
-                .font(Tokens.Typo.headline)
-                .frame(maxWidth: .infinity, minHeight: Tokens.Space.touch)
+    private var finishedMessage: String {
+        let trim = armedTake
+            ? "The video includes the wait before the countdown; trim it in Photos."
+            : "The first \(Layout.countdownSeconds) seconds are the countdown; trim them in Photos."
+        return "Choose Save Video to keep it in Photos. \(trim)"
+    }
+
+    /// Redo, and the camera for the next take.
+    private var betweenTakes: some View {
+        VStack(spacing: Tokens.Space.sm) {
+            cameraPicker
+            notes
+            HStack(spacing: Tokens.Space.sm) {
+                SecondaryCapsule(title: "Redo", symbol: "arrow.counterclockwise", fills: true) { start() }
+                SecondaryCapsule(title: "Back to the scene", symbol: "square.grid.2x2", fills: true) { leave() }
+            }
         }
-        .buttonStyle(.glass)
-                .tint(.primary)
     }
 
     private static var noVideoReason: String {
@@ -300,41 +362,24 @@ struct PerformOverlay: View {
         doneCard(title: "Can't record.", message: reason) {
             Button("Try again", systemImage: "arrow.clockwise") { start() }
                 .primaryAction()
-            Button { start(recording: false) } label: {
-                Label("Perform without recording", systemImage: "play")
-                    .font(Tokens.Typo.headline)
-                    .frame(maxWidth: .infinity, minHeight: Tokens.Space.touch)
+            HStack(spacing: Tokens.Space.sm) {
+                SecondaryCapsule(title: "Perform without recording", symbol: "play", fills: true) { start(recording: false) }
+                SecondaryCapsule(title: "Back to the scene", symbol: "square.grid.2x2", fills: true) { leave() }
             }
-            .buttonStyle(.glass)
-                .tint(.primary)
         }
     }
 
-    private func doneCard(title: String, message: String, showsBack: Bool = true,
-                          @ViewBuilder action: () -> some View) -> some View {
-        VStack(spacing: Tokens.Space.sm) {
-            Spacer()
-            VStack(alignment: .leading, spacing: Tokens.Space.xs) {
-                Text(title).font(Tokens.Typo.headline).foregroundStyle(Tokens.Palette.ink)
-                Text(message).font(Tokens.Typo.prose).foregroundStyle(Tokens.Palette.ink2)
+    private func doneCard(title: String, message: String, @ViewBuilder action: () -> some View) -> some View {
+        VStack(alignment: .leading, spacing: Tokens.Space.lg) {
+            VStack(alignment: .leading, spacing: Tokens.Space.xxs) {
+                Text(title).font(Tokens.Typo.title).foregroundStyle(Tokens.Palette.ink)
+                Text(message).font(Tokens.Typo.subhead).foregroundStyle(Tokens.Palette.ink2)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(Tokens.Space.md)
-            .cameraPanel(RoundedRectangle(cornerRadius: Tokens.Radius.glass))
+            .fixedSize(horizontal: false, vertical: true)
             action()
-            if showsBack {
-                Button { leave() } label: {
-                    Label("Back to the scene", systemImage: "slider.horizontal.3")
-                        .font(Tokens.Typo.headline)
-                        .frame(maxWidth: .infinity, minHeight: Tokens.Space.touch)
-                }
-                .buttonStyle(.glass)
-                .tint(.primary)
-            }
         }
-        .frame(maxWidth: Layout.trayMaxWidth)
-        .padding(.horizontal, Tokens.Space.md)
-        .padding(.vertical, Tokens.Space.xs)
+        .padding(Tokens.Space.lg)
+        .cameraPanel(RoundedRectangle(cornerRadius: Tokens.Radius.glass))
     }
 
     // MARK: Actions
@@ -344,75 +389,87 @@ struct PerformOverlay: View {
     private func start(recording wantsRecording: Bool = true) {
         switch phase {
         case .ready, .finished, .notRecorded: break
-        default: return  // already switching, starting, counting down, recording or saving
+        default: return  // already starting, armed, counting down, recording or saving
         }
-        // From Ready, first move to the chosen camera if the stage is on the other one.
-        if phase == .ready, store.camera != chosenCamera {
-            let target = chosenCamera
-            cameraError = nil
-            // Set before any await, so a second tap on Start is ignored.
-            phase = .switching(target == .front
-                               ? "Switching to the front camera. Keep the phone still."
-                               : "Switching to the back camera. Keep the phone still.")
-            run?.cancel()
-            run = Task {
-                if let error = await store.switchCamera(to: target) {
-                    cameraError = error.message
-                    phase = .ready
-                    return
-                }
-                if Task.isCancelled { return }
-                begin(recording: wantsRecording)
-            }
-            return
-        }
-        begin(recording: wantsRecording)
-    }
-
-    /// Back to setup. After a front-camera take the stage switches back first, behind a busy state.
-    private func leave() {
-        run?.cancel()
-        guard store.camera == .front else {
-            if store.mode != .setup { store.setMode(.setup) }
-            backToSetup()
-            return
-        }
-        phase = .switching("Switching back. Keep the phone still.")
-        run = Task {
-            if store.mode != .setup { store.setMode(.setup) }
-            if let error = await store.switchCamera(to: .back) {
-                phase = .switchBackFailed(error.message)
-                return
-            }
-            backToSetup()
-        }
-    }
-
-    private func begin(recording wantsRecording: Bool) {
+        guard cameraTarget == nil else { return }
+        armedTake = false
+        // Set before any await, so a second press is ignored.
         phase = wantsRecording ? .starting : .countdown(Layout.countdownSeconds)
         run?.cancel()
         store.setMode(.perform)
         run = Task {
-            var capturing = false
-            if wantsRecording {
-                do {
-                    try await ScreenRecording.start()
-                    capturing = true
-                } catch ScreenRecording.Failure.simulator {
-                    // Same flow as on a phone, so it can be rehearsed; nothing is captured.
-                } catch {
-                    phase = .notRecorded(ScreenRecording.words(for: error))
-                    return
-                }
-            }
-            for n in stride(from: Layout.countdownSeconds, through: 1, by: -1) {
-                phase = .countdown(n)
-                try? await Task.sleep(for: .seconds(1))
-                if Task.isCancelled { return }
-            }
-            store.beginPerformance()
-            phase = .recording(since: .now, capturing: capturing)
+            guard let capturing = await beginCapture(wantsRecording) else { return }
+            await countdown(capturing: capturing)
         }
+    }
+
+    /// Start recording now (so the permission alert is answered with the phone in hand), then wait for the
+    /// Watch's Start.
+    private func arm() {
+        guard phase == .ready, cameraTarget == nil else { return }
+        armedTake = true
+        phase = .starting
+        run?.cancel()
+        store.setMode(.perform)
+        run = Task {
+            guard let capturing = await beginCapture(true) else { return }
+            phase = .armed(capturing: capturing)
+        }
+    }
+
+    /// Start on the Watch: from Ready it starts like the on-screen Start; when armed it runs the countdown.
+    /// Any other state ignores it.
+    private func watchStart(fromScreen: Bool = false) {
+        switch phase {
+        case .ready where !fromScreen && cameraTarget == nil:
+            start()
+        case .armed(let capturing):
+            run?.cancel()
+            run = Task { await countdown(capturing: capturing) }
+        default:
+            break
+        }
+    }
+
+    /// Leave the armed state without a take: the recording so far is discarded.
+    private func disarm() {
+        guard case let .armed(capturing) = phase else { return }
+        run?.cancel()
+        if capturing { Task { _ = try? await ScreenRecording.stop() } }
+        store.setMode(.setup)
+        phase = .ready
+    }
+
+    /// Returns whether a recording is capturing, or nil after showing why it could not start.
+    private func beginCapture(_ wantsRecording: Bool) async -> Bool? {
+        guard wantsRecording else { return false }
+        do {
+            try await ScreenRecording.start()
+            return true
+        } catch ScreenRecording.Failure.simulator {
+            // Same flow as on a phone, so it can be rehearsed; nothing is captured.
+            return false
+        } catch {
+            phase = .notRecorded(ScreenRecording.words(for: error))
+            return nil
+        }
+    }
+
+    private func countdown(capturing: Bool) async {
+        for n in stride(from: Layout.countdownSeconds, through: 1, by: -1) {
+            phase = .countdown(n)
+            try? await Task.sleep(for: .seconds(1))
+            if Task.isCancelled { return }
+        }
+        store.beginPerformance()
+        phase = .recording(since: .now, capturing: capturing)
+    }
+
+    /// Back to the scene, on whichever camera is live.
+    private func leave() {
+        run?.cancel()
+        if store.mode != .setup { store.setMode(.setup) }
+        backToSetup()
     }
 
     private func stop() {
@@ -431,6 +488,30 @@ struct PerformOverlay: View {
             }
             store.resetVisibility()
         }
+    }
+}
+
+/// A quiet capsule action beside the red control, or in a row of choices.
+struct SecondaryCapsule: View {
+    let title: String
+    let symbol: String
+    var fills = false
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Label(title, systemImage: symbol)
+                .font(Tokens.Typo.subhead)
+                .fontWeight(.semibold)
+                .foregroundStyle(Tokens.Palette.ink)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, Tokens.Space.md)
+                .frame(maxWidth: fills ? .infinity : nil, minHeight: Tokens.Space.touch)
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .cameraPanel(Capsule())
     }
 }
 
