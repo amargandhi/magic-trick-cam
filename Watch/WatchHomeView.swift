@@ -12,6 +12,14 @@ struct WatchHomeView: View {
             VStack(spacing: 8) {
                 reachability
 
+                if let count = sensors.moveCountdown {
+                    Text("Get ready… \(count)")
+                        .font(.headline.monospacedDigit())
+                } else if sensors.isRecordingMove {
+                    Text("Recording your move")
+                        .font(.headline)
+                }
+
                 Button {
                     sensors.tap()
                 } label: {

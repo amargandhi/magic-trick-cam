@@ -16,6 +16,7 @@ nonisolated struct SensorFrame: Codable, Sendable, Equatable {
     var roll: Double
     /// True while the Watch has Start on, so gestures are armed.
     var isArmed: Bool = true
+    var wristMoveTakes: Int? = nil
 }
 
 /// One gesture, sent the moment it fires. The iPhone ignores a `sequence` it has already handled from the
@@ -42,14 +43,16 @@ nonisolated enum WristGesture: String, Codable, Sendable, CaseIterable, Identifi
     case shake
     /// A sharp twist of the wrist (the original starter gesture; not offered as a trigger).
     case flick
+    case wristMove
+    case headMove
 
     var id: String { rawValue }
 
     /// The gestures a person can pick as a trigger.
-    static var triggers: [WristGesture] { [.raise, .turn, .tap, .nod, .shake] }
+    static var triggers: [WristGesture] { [.raise, .turn, .tap, .nod, .shake, .wristMove, .headMove] }
 
     /// Where the gesture comes from, for grouping in the editor and for status.
-    var needsAirPods: Bool { self == .nod || self == .shake }
+    var needsAirPods: Bool { self == .nod || self == .shake || self == .headMove }
 
     var title: String {
         switch self {
@@ -59,6 +62,8 @@ nonisolated enum WristGesture: String, Codable, Sendable, CaseIterable, Identifi
         case .nod: "Nod head"
         case .shake: "Shake head"
         case .flick: "Flick"
+        case .wristMove: "My wrist move"
+        case .headMove: "My head move"
         }
     }
 
@@ -70,6 +75,8 @@ nonisolated enum WristGesture: String, Codable, Sendable, CaseIterable, Identifi
         case .nod: "arrow.up.and.down"
         case .shake: "arrow.left.and.right"
         case .flick: "bolt"
+        case .wristMove: "figure.wave"
+        case .headMove: "person.wave.2"
         }
     }
 }

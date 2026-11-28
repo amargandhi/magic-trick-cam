@@ -10,6 +10,7 @@ import WatchConnectivity
 nonisolated final class PhoneLink: NSObject, WCSessionDelegate, @unchecked Sendable {
     /// Called on the main actor whenever reachability may have changed.
     var onReachabilityChange: (@MainActor (Bool) -> Void)?
+    var onCommand: (@MainActor (MoveCommand) -> Void)?
 
     func activate() {
         guard WCSession.isSupported() else { return }
@@ -39,6 +40,22 @@ nonisolated final class PhoneLink: NSObject, WCSessionDelegate, @unchecked Senda
         } else {
             try? session.updateApplicationContext(message)
         }
+    }
+
+    func send(_ status: MoveStatus) {
+        guard isReachable else { return }
+        WCSession.default.sendMessage(MoveMessage.encode(status), replyHandler: nil, errorHandler: nil)
+    }
+
+    func session(_ session: WCSession, didReceiveMessage message: [String: Any]) {
+        guard let command = MoveMessage.decodeCommand(message) else { return }
+        let handler = onCommand
+        Task { @MainActor in handler?(command) }
+    }
+
+    func session(_ session: WCSession, didReceiveMessage message: [String: Any], replyHandler: @escaping ([String: Any]) -> Void) {
+        self.session(session, didReceiveMessage: message)
+        replyHandler([:])
     }
 
     private func publishReachability(_ session: WCSession) {
