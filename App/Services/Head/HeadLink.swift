@@ -28,15 +28,21 @@ final class HeadLink {
     private(set) var lastGestureDate: Date?
     private(set) var nodCount = 0
     private(set) var shakeCount = 0
+    private(set) var headMoveCount = 0
+    private(set) var headMoveTakes = 0
     /// The app still wants motion while waiting for AirPods to connect.
     private(set) var isRunning = false
-    /// Called on the main actor once for each nod or shake. The app points this at the stage.
+    /// Called on the main actor once for each head gesture. The app points this at the stage.
     @ObservationIgnored var onGesture: ((WristGesture) -> Void)?
 
     /// The delegate says AirPods with head tracking are connected (samples may not have arrived yet).
     private(set) var isConnected = false
     private var lastSampleDate: Date?
     private var detector = HeadGestureDetector()
+    @ObservationIgnored private var moveMatcher = MoveMatcher(takes: MoveTakeStore.load(key: MoveTakeStore.headKey))
+    @ObservationIgnored private var moveSamples: [(time: Double, rate: [Double])] = []
+    @ObservationIgnored private var moveCompletion: ((MoveMatcher.Take?) -> Void)?
+    @ObservationIgnored private var moveTimeout: Task<Void, Never>?
     private let receiver = HeadReceiver()
     private let haptic = UIImpactFeedbackGenerator(style: .light)
     private let staleAfter: TimeInterval = 2
@@ -45,7 +51,10 @@ final class HeadLink {
     #endif
 
     init() {
-        receiver.onSample = { [weak self] pitch, yaw, roll, time in self?.receive(pitch: pitch, yaw: yaw, roll: roll, time: time) }
+        headMoveTakes = moveMatcher.takes.count
+        receiver.onSample = { [weak self] pitch, yaw, roll, x, y, z, time in
+            self?.receive(pitch: pitch, yaw: yaw, roll: roll, x: x, y: y, z: z, time: time)
+        }
         receiver.onConnection = { [weak self] connected in
             guard let self else { return }
             self.isConnected = connected
@@ -55,6 +64,8 @@ final class HeadLink {
                 self.receiver.stop()
                 self.lastSampleDate = nil
                 self.detector.reset()
+                self.moveMatcher.reset()
+                self.finishMoveCapture(nil)
             }
         }
         receiver.startConnectionUpdates()
@@ -75,6 +86,7 @@ final class HeadLink {
         guard !isRunning else { return }
         isRunning = true
         detector.reset()
+        moveMatcher.reset()
         haptic.prepare()
         receiver.startConnectionUpdates()
         if isConnected || receiver.isAvailable { receiver.start() }
@@ -87,9 +99,52 @@ final class HeadLink {
         isConnected = false
         lastSampleDate = nil
         detector.reset()
+        moveMatcher.reset()
+        finishMoveCapture(nil)
     }
 
-    private func receive(pitch: Double, yaw: Double, roll: Double, time: TimeInterval) {
+    /// Captures one second of motion starting at the next sample.
+    func captureMove(completion: @escaping (MoveMatcher.Take?) -> Void) {
+        guard moveCompletion == nil else {
+            completion(nil)
+            return
+        }
+        moveMatcher.reset()
+        moveCompletion = completion
+        scheduleMoveTimeout()
+    }
+
+    private func scheduleMoveTimeout() {
+        moveTimeout?.cancel()
+        moveTimeout = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(2_500))
+            guard !Task.isCancelled else { return }
+            self?.finishMoveCapture(nil)
+        }
+    }
+
+    func cancelMoveCapture() {
+        moveTimeout?.cancel()
+        moveTimeout = nil
+        moveCompletion = nil
+        moveSamples.removeAll(keepingCapacity: true)
+    }
+
+    var storedHeadTakes: [MoveMatcher.Take] { moveMatcher.takes }
+
+    func setHeadMove(takes: [MoveMatcher.Take]) {
+        moveMatcher = MoveMatcher(takes: takes)
+        MoveTakeStore.save(moveMatcher.takes, key: MoveTakeStore.headKey)
+        headMoveTakes = moveMatcher.takes.count
+    }
+
+    private func finishMoveCapture(_ take: MoveMatcher.Take?) {
+        let completion = moveCompletion
+        cancelMoveCapture()
+        completion?(take)
+    }
+
+    private func receive(pitch: Double, yaw: Double, roll: Double, x: Double, y: Double, z: Double, time: TimeInterval) {
         guard isRunning else { return }
         lastSampleDate = .now
         pitchDegrees = pitch * 180 / .pi
@@ -98,10 +153,23 @@ final class HeadLink {
         #if DEBUG
         log.write(time: time, pitch: pitchDegrees, yaw: yawDegrees, roll: roll * 180 / .pi, event: fired?.rawValue)
         #endif
-        guard let gesture = fired else { return }
+        if let fired { fire(fired) }
+        if moveCompletion != nil {
+            if moveSamples.isEmpty { scheduleMoveTimeout() }
+            moveSamples.append((time, [x, y, z]))
+            if let first = moveSamples.first, time - first.time >= MoveMatcher.Tuning.takeDuration {
+                finishMoveCapture(MoveMatcher.resample(moveSamples))
+            }
+        } else if moveMatcher.process(x: x, y: y, z: z, time: time) {
+            fire(.headMove)
+        }
+    }
+
+    private func fire(_ gesture: WristGesture) {
         lastGesture = gesture
         lastGestureDate = .now
         if gesture == .nod { nodCount += 1 } else if gesture == .shake { shakeCount += 1 }
+        if gesture == .headMove { headMoveCount += 1 }
         haptic.impactOccurred()
         onGesture?(gesture)
     }
@@ -109,7 +177,7 @@ final class HeadLink {
 
 /// Owns the motion manager. Samples arrive on the main queue and are handed over as plain numbers.
 nonisolated final class HeadReceiver: NSObject, CMHeadphoneMotionManagerDelegate, @unchecked Sendable {
-    var onSample: (@MainActor (Double, Double, Double, TimeInterval) -> Void)?
+    var onSample: (@MainActor (Double, Double, Double, Double, Double, Double, TimeInterval) -> Void)?
     var onConnection: (@MainActor (Bool) -> Void)?
 
     private let manager = CMHeadphoneMotionManager()
@@ -139,8 +207,9 @@ nonisolated final class HeadReceiver: NSObject, CMHeadphoneMotionManagerDelegate
             let pitch = motion.attitude.pitch
             let yaw = motion.attitude.yaw
             let roll = motion.attitude.roll
+            let rate = motion.rotationRate
             let time = motion.timestamp
-            MainActor.assumeIsolated { handler?(pitch, yaw, roll, time) }
+            MainActor.assumeIsolated { handler?(pitch, yaw, roll, rate.x, rate.y, rate.z, time) }
         }
     }
 

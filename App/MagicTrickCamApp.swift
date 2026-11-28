@@ -5,15 +5,21 @@ import SwiftUI
 @main
 struct MagicTrickCamApp: App {
     @State private var purchases = PurchaseService(adaptyKey: AppEnvironment.isRunningTests ? nil : AdaptyKey.fromBundle)
-    @State private var watchLink = WatchLink()
+    @State private var watchLink: WatchLink
     /// The backup remote: nods and shakes from AirPods.
-    @State private var headLink = HeadLink()
+    @State private var headLink: HeadLink
+    /// "Record my move": custom triggers recorded from the Watch or AirPods.
+    @State private var moveRecorder: MoveRecorder
     /// The one stage for the whole app run: placed items and cues live here.
     @State private var stage = StageStore()
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
         LaunchOptions.applyBeforeFirstFrame()
+        let watch = WatchLink(), head = HeadLink()
+        _watchLink = State(initialValue: watch)
+        _headLink = State(initialValue: head)
+        _moveRecorder = State(initialValue: MoveRecorder(watchLink: watch, headLink: head))
     }
 
     var body: some Scene {
@@ -22,6 +28,7 @@ struct MagicTrickCamApp: App {
                 .environment(purchases)
                 .environment(watchLink)
                 .environment(headLink)
+                .environment(moveRecorder)
                 .environment(stage)
                 .appRoot()
                 .onAppear { [stage] in

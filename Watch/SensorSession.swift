@@ -26,6 +26,9 @@ final class SensorSession {
     /// True when the last gesture was dropped because the iPhone wasn't reachable.
     private(set) var lastGestureDropped = false
     private(set) var isPhoneReachable = false
+    private(set) var isRecordingMove = false
+    private(set) var moveCountdown: Int?
+    private(set) var wristMoveTakes = 0
 
     private let healthStore = HKHealthStore()
     private let motion = CMMotionManager()
@@ -33,12 +36,23 @@ final class SensorSession {
     private var session: HKWorkoutSession?
     private var sendTask: Task<Void, Never>?
     private var detector = GestureDetector()
+    @ObservationIgnored private var moveMatcher = MoveMatcher(takes: MoveTakeStore.load(key: MoveTakeStore.wristKey))
+    @ObservationIgnored private var moveTask: Task<Void, Never>?
+    @ObservationIgnored private var moveSamples: [(time: Double, rate: [Double])] = []
+    @ObservationIgnored private var moveIsExtra = false
+    @ObservationIgnored private var pendingMove: (take: MoveMatcher.Take, isExtra: Bool)?
     /// Identifies this app run; with `sequence` it lets the iPhone ignore a gesture it has already handled.
     private let source = UUID()
     private var sequence = 0
 
     init() {
-        link.onReachabilityChange = { [weak self] reachable in self?.isPhoneReachable = reachable }
+        wristMoveTakes = moveMatcher.takes.count
+        link.onReachabilityChange = { [weak self] reachable in
+            guard let self else { return }
+            self.isPhoneReachable = reachable
+            if reachable, !self.isRunning { self.link.send(self.frame(armed: false), running: false) }
+        }
+        link.onCommand = { [weak self] command in self?.handle(command) }
         link.activate()
     }
 
@@ -66,6 +80,7 @@ final class SensorSession {
             session.startActivity(with: .now)
 
             detector = GestureDetector(handSign: Self.handSign())
+            moveMatcher.reset()
             startMotion()
             startSending()
             state = .running
@@ -88,7 +103,8 @@ final class SensorSession {
     private func tearDown() {
         sendTask?.cancel()
         sendTask = nil
-        motion.stopDeviceMotionUpdates()
+        if !isRecordingMove { motion.stopDeviceMotionUpdates() }
+        moveMatcher.reset()
         session?.end()
         session = nil
         link.send(frame(armed: false), running: false)
@@ -105,7 +121,7 @@ final class SensorSession {
     // MARK: Motion
 
     private func startMotion() {
-        guard motion.isDeviceMotionAvailable else { return }
+        guard motion.isDeviceMotionAvailable, !motion.isDeviceMotionActive else { return }
         motion.deviceMotionUpdateInterval = 1.0 / 50
         // The main queue, so the handler runs on the main actor like the rest of this class.
         motion.startDeviceMotionUpdates(to: .main) { [weak self] data, _ in
@@ -115,20 +131,32 @@ final class SensorSession {
     }
 
     private func ingest(_ data: CMDeviceMotion) {
+        guard isRunning || isRecordingMove else { return }
         let a = data.userAcceleration
         let magnitude = (a.x * a.x + a.y * a.y + a.z * a.z).squareRoot()
         intensity = intensity * 0.85 + magnitude * 0.15
 
         let g = data.gravity
         let r = data.rotationRate
-        let gesture = detector.process(
-            gravityX: g.x, gravityY: g.y, gravityZ: g.z,
-            rotationX: r.x, rotationY: r.y, rotationZ: r.z,
-            time: data.timestamp
-        )
-        elevationDegrees = detector.elevation * 180 / .pi
-        rollDegrees = detector.roll * 180 / .pi
-        if let gesture { fire(gesture) }
+        if isRunning {
+            let gesture = detector.process(
+                gravityX: g.x, gravityY: g.y, gravityZ: g.z,
+                rotationX: r.x, rotationY: r.y, rotationZ: r.z,
+                time: data.timestamp
+            )
+            elevationDegrees = detector.elevation * 180 / .pi
+            rollDegrees = detector.roll * 180 / .pi
+            if let gesture { fire(gesture) }
+        }
+
+        if isRecordingMove {
+            moveSamples.append((data.timestamp, [r.x, r.y, r.z]))
+            if let first = moveSamples.first, data.timestamp - first.time >= MoveMatcher.Tuning.takeDuration {
+                finishMoveCapture()
+            }
+        } else if moveMatcher.process(x: r.x, y: r.y, z: r.z, time: data.timestamp) {
+            fire(.wristMove)
+        }
     }
 
     private func fire(_ gesture: WristGesture) {
@@ -145,9 +173,99 @@ final class SensorSession {
         switch gesture {
         case .raise: .directionUp
         case .turn: .directionDown
-        case .tap, .nod, .shake: .click   // head gestures never come from the Watch
+        case .tap, .nod, .shake, .headMove: .click   // head gestures never come from the Watch
         case .flick: .retry
+        case .wristMove: .notification
         }
+    }
+
+    // MARK: Move recording
+
+    private func handle(_ command: MoveCommand) {
+        switch command {
+        case .record, .recordAnother:
+            discardMoveCapture()
+            recordMove(isExtra: command == .recordAnother)
+        case .save:
+            guard let pendingMove else { return }
+            self.pendingMove = nil
+            let takes = pendingMove.isExtra ? moveMatcher.takes + [pendingMove.take] : [pendingMove.take]
+            saveMove(takes)
+        case .redo:
+            discardMoveCapture()
+        case .clear:
+            discardMoveCapture()
+            saveMove([])
+        }
+    }
+
+    private func recordMove(isExtra: Bool) {
+        moveTask = Task { [weak self] in
+            for count in (1...3).reversed() {
+                guard let self, !Task.isCancelled else { return }
+                self.moveCountdown = count
+                self.link.send(.countdown(count))
+                WKInterfaceDevice.current().play(.click)
+                try? await Task.sleep(for: .seconds(1))
+            }
+            guard !Task.isCancelled, self?.beginMoveCapture(isExtra: isExtra) == true else { return }
+            try? await Task.sleep(for: .milliseconds(2_500))
+            guard !Task.isCancelled, let self else { return }
+            self.discardMoveCapture()
+            WKInterfaceDevice.current().play(.stop)
+            WKInterfaceDevice.current().play(.failure)
+            self.link.send(.failed("No motion from the Watch. Keep the Watch app open and try again."))
+        }
+    }
+
+    private func beginMoveCapture(isExtra: Bool) -> Bool {
+        moveCountdown = nil
+        guard motion.isDeviceMotionAvailable else {
+            moveTask = nil
+            WKInterfaceDevice.current().play(.failure)
+            link.send(.failed("Motion is unavailable on this Watch."))
+            return false
+        }
+        moveIsExtra = isExtra
+        moveMatcher.reset()
+        WKInterfaceDevice.current().play(.start)
+        isRecordingMove = true
+        link.send(.recording)
+        startMotion()
+        return true
+    }
+
+    private func finishMoveCapture() {
+        let take = MoveMatcher.resample(moveSamples)
+        let isExtra = moveIsExtra
+        discardMoveCapture()
+        WKInterfaceDevice.current().play(.stop)
+        if MoveMatcher.isTooStill(take) {
+            WKInterfaceDevice.current().play(.failure)
+            link.send(.tooStill)
+        } else {
+            pendingMove = (take, isExtra)
+            WKInterfaceDevice.current().play(.success)
+            link.send(.captured)
+        }
+    }
+
+    private func discardMoveCapture() {
+        moveTask?.cancel()
+        moveTask = nil
+        moveCountdown = nil
+        if isRecordingMove, !isRunning { motion.stopDeviceMotionUpdates() }
+        isRecordingMove = false
+        moveSamples.removeAll(keepingCapacity: true)
+        pendingMove = nil
+    }
+
+    private func saveMove(_ takes: [MoveMatcher.Take]) {
+        moveMatcher = MoveMatcher(takes: takes)
+        MoveTakeStore.save(moveMatcher.takes, key: MoveTakeStore.wristKey)
+        wristMoveTakes = moveMatcher.takes.count
+        link.send(.saved(takes: wristMoveTakes))
+        link.send(frame(armed: isRunning), running: isRunning)
     }
 
     // MARK: Sending
@@ -164,7 +282,8 @@ final class SensorSession {
     }
 
     private func frame(armed: Bool) -> SensorFrame {
-        SensorFrame(date: .now, intensity: intensity, elevation: detector.elevation, roll: detector.roll, isArmed: armed)
+        SensorFrame(date: .now, intensity: intensity, elevation: detector.elevation, roll: detector.roll,
+                    isArmed: armed, wristMoveTakes: wristMoveTakes)
     }
 
     private enum SessionError: LocalizedError {
