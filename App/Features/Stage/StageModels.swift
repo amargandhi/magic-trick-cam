@@ -95,7 +95,7 @@ nonisolated enum Effect: String, Codable, Sendable, CaseIterable, Identifiable {
     case appear, flyIn, float, followMe
 
     var id: String { rawValue }
-    var isAvailable: Bool { self != .followMe }
+    var isAvailable: Bool { true }
 
     var title: String {
         switch self {
@@ -112,7 +112,7 @@ nonisolated enum Effect: String, Codable, Sendable, CaseIterable, Identifiable {
         case .appear: "Pops in on its spot, and pops out."
         case .flyIn: "Swoops in from out of frame and lands on its spot. Takes off when switched off."
         case .float: "Pops in, rises and hovers above its spot."
-        case .followMe: "Stays above you as you move."
+        case .followMe: "Pops in, rises and hangs above your head as you move. Returns to its spot when you leave the frame."
         }
     }
 }
