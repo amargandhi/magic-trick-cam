@@ -2,6 +2,10 @@
 
 A camera for one-person magic tricks. You place virtual objects and backdrops in your real room, choose which wrist gesture switches each one on or off, prop the phone up, press record and perform. An Apple Watch on your wrist is the remote, with AirPods as a backup (a nod or a shake): nobody watching the video sees you touch anything.
 
+## Target device
+
+iPhone 17 Pro Max: 440 by 956 points, LiDAR, with an Apple Watch and AirPods Pro as the remotes. The app is iPhone only. In portrait the controls sit at the top and bottom with the middle of the stage clear; in landscape (the phone propped sideways) they move to a column at the trailing edge.
+
 ## The flow
 
 1. **Open.** The app opens straight on the camera. No tour.

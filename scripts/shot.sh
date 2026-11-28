@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Screenshot the booted simulator to ./.shots/<timestamp>.png and print the path.
-# A device with two screens (iPhone Duo) gets one file per screen, <timestamp>-outer.png (closed display)
+# A device with two screens (a foldable simulator) gets one file per screen, <timestamp>-outer.png (closed display)
 # and <timestamp>-inner.png (open display); the screen that is off comes out black.
 #   ./scripts/shot.sh            # booted simulator
 #   ./scripts/shot.sh <udid>

@@ -28,6 +28,8 @@ nonisolated enum Layout {
     /// Seconds between recording starting and the trick starting, to step into frame.
     static let countdownSeconds = 5
     /// How long the "heard a gesture" readout stays up, in seconds.
+    /// Width of the controls column in landscape on a phone (the stage keeps the rest).
+    static let sidePanelWidth: CGFloat = 340
     static let gestureFlash: Double = 1.6
     /// Cue delays: 0 to 3 seconds in half-second steps.
     static let maxCueDelay: Double = 3

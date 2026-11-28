@@ -33,12 +33,12 @@ The one rules file for Claude Code, Codex and Antigravity [2026-11-27]. The owne
 - **Motion.** One curve, `Tokens.Motion.curve(_:)`, 0.2–0.45s; `Tokens.Motion.resolved(_:reduceMotion:)` honours Reduce Motion. Motion explains a state change, never decorates.
 - **Haptics.** `sensoryFeedback` with `Tokens.Haptic`: selection on pick, success on completion or purchase, error on failure. One per event.
 - **Accessibility.** VoiceOver label on every control; contrast at least 4.5:1; state never by colour alone.
-- **iPhone Duo.** Lay out from `horizontalSizeClass` and container size; never device names, fixed sizes, `UIScreen.main` or orientation checks. Never set `UIRequiresFullScreen`.
-  - Closed (compact): one column, main action in thumb reach. Bars become a side rail, so toolbar items are `Label`s (title and symbol).
-  - Open (regular/regular): two panes (`NavigationSplitView`), not a stretched phone. Support landscape. Cap reading width near 720pt.
-  - Tabletop (half open): content on top, controls below, nothing tappable in the fold. Use `ArrangementView` (never inside a `ScrollView` or `List`); keep custom controls clear of `reservedRegions(kind: .division)`.
-  - Same controls and state in every posture, surviving a fold. `onHingeChange` drives effects only, never layout. Duo APIs need `if #available(iOS 27.1, *)`.
-  - Before the freeze, ask the App Resizability skill to "get my app ready for iPhone Duo".
+- **iPhone 17 Pro Max is the target.** Design, check and tune on it: 440 by 956 points, Dynamic Island, LiDAR. Every screenshot review is on the iPhone 17 Pro Max simulator, in portrait and in landscape.
+  - Portrait: status chips and Perform at the top, the tray and the one primary button at the bottom in thumb reach, the middle of the stage clear (that is where the reticle is).
+  - Landscape (the phone propped sideways): the controls go in a column at the trailing edge, about 340 points wide; the stage keeps the rest.
+  - Keep controls clear of the Dynamic Island and the home indicator: respect safe areas, never hard-code insets.
+  - Still lay out from size classes and container size, never from device names, fixed screen sizes or `UIScreen.main`, so other iPhones work. iPhone only: no iPad or foldable layouts.
+  - The kit still contains fold-aware components (`UnfoldReveal`, `PostureAdaptiveContainer`, `CompactDuoPaywall`) from the starter; do not use them in new screens.
 - **States.** Every screen has loading (no layout jump), empty (says what to do next), error (plain reason plus retry) and success. No blank screens or raw error strings.
 - **Copy.** Plain UK English, short sentences, sentence case. Verbs on buttons ("Start free trial", not "Continue"). No hype, no exclamation marks, no lorem ipsum. Label sample data as sample.
 - **Anti-generic.** Models drift to the average. Banned, with ours instead: purple gradients (one accent); emoji icons (SF Symbols); card in card or shadowed row cards (`List`, hairlines); tracked all-caps eyebrows and big-number heroes (sentence case, one honest number); "how to use" text (the usable screen first). Don't swap in another cliché, such as cream, serif and terracotta.
@@ -89,8 +89,8 @@ Every change: **plan → small diff → build → screenshot → critique → fi
 
 - [ ] Shows in the 60-second demo path.
 - [ ] `./scripts/build.sh` green, no new warnings.
-- [ ] Screenshots checked in light and dark, at default and largest Dynamic Type.
-- [ ] Works closed, open and tabletop on iPhone Duo; closed paywall shows price and CTA.
+- [ ] Screenshots checked on the iPhone 17 Pro Max simulator in light and dark, at default and largest Dynamic Type.
+- [ ] Works in portrait and landscape on iPhone 17 Pro Max, with the middle of the stage clear.
 - [ ] Loading, empty, error and success states exist.
 - [ ] Tokens and kit components only.
 - [ ] VoiceOver labels, 44pt targets, Reduce Motion, haptics.

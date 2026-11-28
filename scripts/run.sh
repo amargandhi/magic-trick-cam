@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build, boot the preferred simulator (iPhone Duo if available, else the newest iPhone), install, launch.
+# Build, boot the preferred simulator (an iPhone 17 Pro Max, else the newest iPhone), install, launch.
 # Arguments go to the app:   ./scripts/run.sh -screen paywall
 # Pick a device:             SIMULATOR="iPhone 17 Pro" ./scripts/run.sh
 # Note: StoreKit test purchases need Xcode (Product > Run). Launched from here, the paywall shows a

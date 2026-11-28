@@ -6,7 +6,7 @@
 #   ./scripts/critic.sh        # newest 4 screenshots
 #   ./scripts/critic.sh 2
 #
-# Blank screenshots (the iPhone Duo screen that was off) are skipped, so N counts real screens.
+# Blank screenshots (a second screen that was off) are skipped, so N counts real screens.
 # Codex's own log goes to .shots/critic-<timestamp>.log.
 set -euo pipefail
 cd "$(dirname "$0")/.."

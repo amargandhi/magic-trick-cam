@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Print the UDID of the preferred simulator, creating and booting it if needed.
-# Preference: $SIMULATOR (name or UDID) > an iPhone Duo > the newest iPhone, on the newest iOS runtime.
+# Preference: $SIMULATOR (name or UDID) > an iPhone 17 Pro Max (the phone this app is designed for) >
+# the newest iPhone, on the newest iOS runtime.
 set -euo pipefail
 
 python3 - "${SIMULATOR:-}" <<'PY'
@@ -30,7 +31,7 @@ devices = listing("devices", "available")["devices"]
 all_types = listing("devicetypes")["devicetypes"]
 
 def iphones(runtime):
-    # A device type can exist without the runtime supporting it (iPhone Duo needs a Duo-capable runtime).
+    # A device type can exist without the runtime supporting it.
     types = runtime.get("supportedDeviceTypes") or all_types
     return [t for t in types if t.get("productFamily") == "iPhone" or t["name"].startswith("iPhone")]
 
@@ -43,12 +44,13 @@ if wanted:
     if not udid:
         fail(f"No available simulator named {wanted!r}. See: xcrun simctl list devices available")
 else:
-    # Prefer an iPhone Duo on the newest runtime that supports one; else the newest iPhone on the newest runtime.
+    # Prefer the target phone on the newest runtime that supports it; else the newest iPhone on the newest runtime.
+    target = "iPhone 17 Pro Max"
     choice = None
     for runtime in runtimes:
-        duos = [t for t in iphones(runtime) if "Duo" in t["name"]]
-        if duos:
-            choice = (runtime, duos[-1])
+        matches = [t for t in iphones(runtime) if t["name"] == target]
+        if matches:
+            choice = (runtime, matches[0])
             break
     if choice is None:
         runtime = runtimes[0]

@@ -14,13 +14,13 @@ The full design is in [SPEC.md](SPEC.md).
 
 ## Run it
 
-Needs Xcode 27.2. iOS 26.0 and watchOS 26.0 or later.
+Needs Xcode 27.2. iOS 26.0 and watchOS 26.0 or later. Designed for and checked on iPhone 17 Pro Max (LiDAR), in portrait and landscape; iPhone only.
 
 ```bash
 ./scripts/run.sh
 ```
 
-That builds and launches in the iOS Simulator, where the AR stage is a labelled stand-in (ARKit needs a real device). To run the real thing, open `MagicTrickCam.xcodeproj`, set your team in `Config/Secrets.xcconfig` (copy `Config/Secrets.example.xcconfig`), and run the `MagicTrickCam` scheme on an iPhone with the Watch paired.
+That builds and launches in an iPhone 17 Pro Max simulator, where the AR stage is a labelled stand-in (ARKit needs a real device). To run the real thing, open `MagicTrickCam.xcodeproj`, set your team in `Config/Secrets.xcconfig` (copy `Config/Secrets.example.xcconfig`), and run the `MagicTrickCam` scheme on an iPhone with the Watch paired.
 
 ```bash
 ./scripts/test.sh

@@ -9,17 +9,36 @@ struct SetupOverlay: View {
     let perform: () -> Void
 
     @Environment(StageStore.self) private var store
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
 
     var body: some View {
-        VStack(spacing: Tokens.Space.sm) {
-            TopBar(perform: perform)
-            Spacer(minLength: Tokens.Space.lg)
-            TestTriggers()
-            Tray(showCues: { sheet = .cues })
+        if verticalSizeClass == .compact {
+            // Landscape on a phone: the controls go in a column at the trailing edge, so the middle of the
+            // stage (where the reticle is) stays clear.
+            HStack(alignment: .top, spacing: Tokens.Space.md) {
+                StatusChips()
+                Spacer(minLength: 0)
+                VStack(alignment: .trailing, spacing: Tokens.Space.xs) {
+                    PerformButton(perform: perform)
+                    Spacer(minLength: 0)
+                    TestTriggers()
+                    Tray(showCues: { sheet = .cues })
+                }
+                .frame(width: Layout.sidePanelWidth)
+            }
+            .padding(.horizontal, Tokens.Space.md)
+            .padding(.vertical, Tokens.Space.xs)
+        } else {
+            VStack(spacing: Tokens.Space.sm) {
+                TopBar(perform: perform)
+                Spacer(minLength: Tokens.Space.lg)
+                TestTriggers()
+                Tray(showCues: { sheet = .cues })
+            }
+            .frame(maxWidth: Layout.trayMaxWidth)
+            .padding(.horizontal, Tokens.Space.md)
+            .padding(.vertical, Tokens.Space.xs)
         }
-        .frame(maxWidth: Layout.trayMaxWidth)
-        .padding(.horizontal, Tokens.Space.md)
-        .padding(.vertical, Tokens.Space.xs)
     }
 }
 
@@ -27,15 +46,31 @@ struct SetupOverlay: View {
 
 private struct TopBar: View {
     let perform: () -> Void
-    @Environment(StageStore.self) private var store
 
     var body: some View {
         HStack(alignment: .top, spacing: Tokens.Space.sm) {
-            VStack(alignment: .leading, spacing: Tokens.Space.xs) {
-                WatchStatusChip()
-                AirPodsStatusChip()
-            }
+            StatusChips()
             Spacer(minLength: 0)
+            PerformButton(perform: perform)
+        }
+    }
+}
+
+/// The two remotes, one under the other.
+private struct StatusChips: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: Tokens.Space.xs) {
+            WatchStatusChip()
+            AirPodsStatusChip()
+        }
+    }
+}
+
+private struct PerformButton: View {
+    let perform: () -> Void
+    @Environment(StageStore.self) private var store
+
+    var body: some View {
             VStack(alignment: .trailing, spacing: Tokens.Space.xxs) {
                 Button(action: perform) {
                     Label("Perform", systemImage: "video")
@@ -56,7 +91,6 @@ private struct TopBar: View {
                         .accessibilityHidden(true)
                 }
             }
-        }
     }
 }
 
