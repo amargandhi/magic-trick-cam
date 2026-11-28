@@ -270,14 +270,14 @@ private struct WhereStep: View {
 
     var body: some View {
         Form {
-            Label(store.canPlace ? "The dot is on a surface. Place it there, or move to choose another spot."
-                  : "Move the phone until the dot sits on a floor or table.",
+            Label(store.canPlace ? "The dot is on a surface." : "Move until the dot sits on a floor or table.",
                   systemImage: store.canPlace ? "checkmark.circle" : "viewfinder")
                 .font(Tokens.Typo.body)
                 .foregroundStyle(Tokens.Palette.ink)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.updatesFrequently)
         }
+        .contentMargins(.top, Tokens.Space.xs, for: .scrollContent)
         .safeAreaInset(edge: .bottom) {
             Button {
                 place()
