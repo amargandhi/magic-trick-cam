@@ -31,7 +31,10 @@ private struct TopBar: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: Tokens.Space.sm) {
-            WatchStatusChip()
+            VStack(alignment: .leading, spacing: Tokens.Space.xs) {
+                WatchStatusChip()
+                AirPodsStatusChip()
+            }
             Spacer(minLength: 0)
             VStack(alignment: .trailing, spacing: Tokens.Space.xxs) {
                 Button(action: perform) {
@@ -145,7 +148,7 @@ private struct TestTriggers: View {
         .sensoryFeedback(Tokens.Haptic.select, trigger: store.lastGesture)
         .onChange(of: store.lastGesture) { _, stamp in
             guard let stamp else { return }
-            let source = pendingTest ? "Test" : "From Watch"
+            let source = pendingTest ? "Test" : (stamp.gesture.needsAirPods ? "From AirPods" : "From Watch")
             pendingTest = false
             flash = ("\(source): \(stamp.gesture.title)", stamp.gesture.symbol)
             flashTask?.cancel()
@@ -161,6 +164,8 @@ private struct TestTriggers: View {
         case .raise: "Raise"
         case .turn: "Turn"
         case .tap: "Tap"
+        case .nod: "Nod"
+        case .shake: "Shake"
         case .flick: "Flick"
         }
     }

@@ -81,5 +81,6 @@ struct LegacyRootView: View {
         .environment(StageStore())
         .environment(PurchaseService(adaptyKey: nil))
         .environment(WatchLink())
+        .environment(HeadLink())
         .appRoot()
 }

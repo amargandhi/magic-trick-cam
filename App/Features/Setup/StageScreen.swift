@@ -100,5 +100,6 @@ struct StageScreen: View {
     StageScreen()
         .environment(StageStore())
         .environment(WatchLink())
+        .environment(HeadLink())
         .appRoot()
 }
