@@ -144,7 +144,8 @@ private struct MakeScenePanel: View {
 
             Button("Finish scene") { finish() }
                 .primaryAction()
-                .environment(\.colorScheme, buttonScheme)
+                // Matches the sheets when enabled; stays quiet on the dark panel while the scan runs.
+                .environment(\.colorScheme, store.scan == .ready ? buttonScheme : .dark)
                 .disabled(store.scan != .ready)
                 .accessibilityHint(store.scan == .ready ? "Goes on to adding objects and backgrounds"
                                    : "Available once the scene is ready")
@@ -245,10 +246,10 @@ private struct ScenePanel: View {
                         action: perform
                     )
                     Text("Perform")
-                        .font(Tokens.Typo.caption)
+                        .font(Tokens.Typo.subhead)
                         .fontWeight(.semibold)
                         .foregroundStyle(store.items.isEmpty ? Tokens.Palette.ink3 : Tokens.Palette.ink)
-                        .padding(.horizontal, Tokens.Space.sm)
+                        .padding(.horizontal, Tokens.Space.md)
                         .padding(.vertical, Tokens.Space.xxs)
                         .cameraPanel(Capsule())
                         .accessibilityHidden(true)

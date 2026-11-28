@@ -99,7 +99,7 @@ struct LiveCameraButton: View {
             HStack(spacing: Tokens.Space.xs) {
                 Image(systemName: "arrow.triangle.2.circlepath.camera")
                     .font(Tokens.Typo.headline)
-                Text(store.camera.title)
+                Text("\(store.camera.title) camera")
                     .font(Tokens.Typo.subhead)
                     .fontWeight(.semibold)
                     .fixedSize()

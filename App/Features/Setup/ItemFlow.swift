@@ -46,6 +46,7 @@ struct ItemFlow: Identifiable, Equatable {
 struct ItemFlowSheet: View {
     @Binding var flow: ItemFlow?
     @Environment(StageStore.self) private var store
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var detent: PresentationDetent = .medium
 
     var body: some View {
@@ -53,6 +54,8 @@ struct ItemFlowSheet: View {
             NavigationStack {
                 ItemFlowStep(flow: current, update: { flow = $0 }, close: close)
             }
+            // Steps slide forward and back, so the flow reads as one sequence; a cross-fade with Reduce Motion.
+            .animation(Tokens.Motion.resolved(reduceMotion: reduceMotion), value: current.step)
             .presentationDetents([Layout.placeDetent, .medium, .large], selection: $detent)
             .presentationBackgroundInteraction(.enabled(upThrough: .medium))
             .presentationBackground(Tokens.Palette.sheet)
@@ -73,8 +76,14 @@ private struct ItemFlowStep: View {
     let close: () -> Void
     @Environment(StageStore.self) private var store
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     var body: some View {
         content
+            .id(flow.step)
+            .transition(reduceMotion ? .opacity
+                        : .asymmetric(insertion: .move(edge: .trailing).combined(with: .opacity),
+                                      removal: .move(edge: .leading).combined(with: .opacity)))
             .safeAreaInset(edge: .top, spacing: 0) { StepIndicator(flow: flow) }
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
@@ -187,6 +196,8 @@ private struct WhatStep: View {
                     .foregroundStyle(Tokens.Palette.ink2)
                     .fixedSize(horizontal: false, vertical: true)
             }
+            .listRowBackground(Color.clear)
+            .listRowInsets(EdgeInsets())
             Section {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: Layout.trayChoiceWidth), spacing: Tokens.Space.sm, alignment: .top)],
                           spacing: Tokens.Space.sm) {
@@ -240,7 +251,7 @@ struct KindTile: View {
                     .symbolVariant(isSelected ? .fill : .none)
                     .foregroundStyle(isSelected ? AnyShapeStyle(accent.fill) : AnyShapeStyle(Tokens.Palette.ink))
                     .frame(maxWidth: .infinity, minHeight: Layout.propTile)
-                    .background(isSelected ? accent.soft : Tokens.Palette.soft,
+                    .background(isSelected ? accent.soft : Tokens.Palette.sheet,
                                 in: RoundedRectangle(cornerRadius: Tokens.Radius.glass / 2))
                     .overlay {
                         RoundedRectangle(cornerRadius: Tokens.Radius.glass / 2)
@@ -552,6 +563,8 @@ private struct ChoiceRow: View {
         }
         .buttonStyle(.plain)
         .disabled(!isEnabled)
+        .listRowInsets(EdgeInsets(top: Tokens.Space.xxs, leading: Tokens.Space.xs,
+                                  bottom: Tokens.Space.xxs, trailing: Tokens.Space.md))
         .sensoryFeedback(Tokens.Haptic.select, trigger: isSelected)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(detail.map { "\(title). \($0)" } ?? title)
