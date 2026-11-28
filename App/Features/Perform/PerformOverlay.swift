@@ -39,10 +39,21 @@ struct PerformOverlay: View {
             case .ready:
                 ready
             case .starting:
-                ProgressView("Starting the recording")
-                    .font(Tokens.Typo.headline)
-                    .padding(Tokens.Space.md)
+                // Where the Start button was, so the middle of the stage stays clear.
+                VStack {
+                    Spacer()
+                    HStack(spacing: Tokens.Space.sm) {
+                        ProgressView()
+                        Text("Starting the recording").font(Tokens.Typo.headline)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: Tokens.Space.touch)
+                    .padding(Tokens.Space.sm)
                     .glassEffect(in: RoundedRectangle(cornerRadius: Tokens.Radius.glass))
+                    .accessibilityElement(children: .combine)
+                }
+                .frame(maxWidth: Layout.trayMaxWidth)
+                .padding(.horizontal, Tokens.Space.md)
+                .padding(.vertical, Tokens.Space.xs)
             case .countdown(let n):
                 Text("\(n)")
                     .font(Tokens.Typo.dataLarge)
