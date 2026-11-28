@@ -222,7 +222,8 @@ struct PerformOverlay: View {
     /// The red control centred where Perform was on the scene, with a quieter action on the leading side.
     private func shutterRow(@ViewBuilder leading: () -> some View, label: String, action: @escaping () -> Void) -> some View {
         HStack(alignment: .center, spacing: Tokens.Space.sm) {
-            leading().frame(maxWidth: .infinity, alignment: .leading)
+            // Equal side columns keep the shutter on the centre line.
+            leading().frame(maxWidth: .infinity, alignment: .leading).layoutPriority(-1)
             VStack(spacing: Tokens.Space.xs) {
                 RecordButton(label: label == "Start" ? "Start recording" : label,
                              hint: "Recording starts, then a \(Layout.countdownSeconds)-second countdown",
@@ -504,7 +505,7 @@ struct SecondaryCapsule: View {
                 .foregroundStyle(Tokens.Palette.ink)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: !fills, vertical: true)
-                .padding(.horizontal, Tokens.Space.md)
+                .padding(.horizontal, fills ? Tokens.Space.md : Tokens.Space.sm)
                 .frame(maxWidth: fills ? .infinity : nil, minHeight: Tokens.Space.touch)
                 .contentShape(Capsule())
         }
