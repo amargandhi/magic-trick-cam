@@ -95,7 +95,7 @@ nonisolated enum Effect: String, Codable, Sendable, CaseIterable, Identifiable {
     case appear, flyIn, float, followMe
 
     var id: String { rawValue }
-    var isAvailable: Bool { self != .followMe }
+    var isAvailable: Bool { true }
 
     var title: String {
         switch self {
@@ -112,7 +112,7 @@ nonisolated enum Effect: String, Codable, Sendable, CaseIterable, Identifiable {
         case .appear: "Pops in on its spot, and pops out."
         case .flyIn: "Swoops in from out of frame and lands on its spot. Takes off when switched off."
         case .float: "Pops in, rises and hovers above its spot."
-        case .followMe: "Stays above you as you move."
+        case .followMe: "Pops in, rises and hangs above your head as you move. Returns to its spot when you leave the frame."
         }
     }
 }
@@ -212,6 +212,16 @@ nonisolated enum CameraSwitchError: Error, Equatable {
     }
 }
 
+/// How well the phone knows the room, for the "make your scene" step before anything is placed.
+nonisolated enum StageScan: Sendable, Equatable {
+    /// The camera has only just started, or tracking is not steady yet.
+    case starting
+    /// Tracking works, but the phone has seen too little of the room: keep moving it around.
+    case moreNeeded
+    /// The area in view is mapped well enough to place things.
+    case ready
+}
+
 nonisolated enum StageMode: Sendable, Equatable {
     /// Placing and editing: hidden items show as ghosts so you can see where they are.
     case setup
@@ -258,6 +268,8 @@ final class StageStore {
     private(set) var lastGesture: GestureStamp?
     /// The renderer sets this: true while the reticle rests on a surface.
     var canPlace = false
+    /// The renderer sets this about twice a second on the back camera.
+    var scan: StageScan = .starting
     /// The item being edited. The renderer sets it when the person taps an item in the room.
     var selection: UUID? {
         didSet { if selection != oldValue { renderer?.setSelection(selection) } }

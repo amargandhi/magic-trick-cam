@@ -27,6 +27,8 @@ final class StageRenderer: NSObject, StageRendering {
         var mover: Entity?
         var visible = false
         var hoverTime: Double = 0
+        /// Follow me only: where the object hangs, smoothed, in world space.
+        var follower = StagePersonSmoother(timeConstant: 0.18)
     }
 
     private struct Tween {
@@ -54,6 +56,11 @@ final class StageRenderer: NSObject, StageRendering {
     private let backgroundDistance: Float = 20
     /// The background is drawn a little larger than the frame, so its edge never shows while the phone moves.
     private let backgroundOverscan: Float = 1.15
+    /// Seconds since launch, summed from frame updates: the clock for Follow me readings.
+    private var clock: Double = 0
+    private var lastPersonReading: Double = -.infinity
+    /// Follow me reads the people-occlusion buffers at most this often.
+    private let personReadingInterval: Double = 0.1
 
     #if targetEnvironment(simulator)
     private var cameraPosition = SIMD3<Float>(0, 1.35, 3.4)
@@ -214,12 +221,39 @@ final class StageRenderer: NSObject, StageRendering {
 
     // MARK: Frame loop
 
+    private var scanClock = 0.0
+
+    /// Publish how well the room is mapped, twice a second, so the scene step can coach the person.
+    private func updateScan(_ dt: Double) {
+        scanClock += dt
+        guard scanClock >= 0.5 else { return }
+        scanClock = 0
+        #if targetEnvironment(simulator)
+        let scan: StageScan = .ready
+        #else
+        guard activeCamera == .back, !isHandingOver else { return }
+        let scan: StageScan
+        if let frame = arView.session.currentFrame, case .normal = frame.camera.trackingState {
+            switch frame.worldMappingStatus {
+            case .mapped, .extending: scan = .ready
+            default: scan = .moreNeeded
+            }
+        } else {
+            scan = .starting
+        }
+        #endif
+        if store?.scan != scan { store?.scan = scan }
+    }
+
     private func tick(_ dt: Double) {
+        updateScan(dt)
         #if !targetEnvironment(simulator)
         updateReticle()
         #endif
         layoutBackgrounds()
+        clock += dt
         let reduceMotion = UIAccessibility.isReduceMotionEnabled
+        updateFollowers(dt, reduceMotion: reduceMotion)
         for (id, var item) in placed {
             guard item.mover == nil, item.visible, item.effect == .float, tweens[id] == nil else { continue }
             item.hoverTime += dt
@@ -253,6 +287,36 @@ final class StageRenderer: NSObject, StageRendering {
             } else {
                 tweens[id] = tween
             }
+        }
+    }
+
+    /// Follow me: hang above the performer's head, or hover above the object's own spot when nobody is seen.
+    /// With no people-occlusion buffers (Simulator, older phones) nobody is ever seen, so it hovers like Float.
+    private func updateFollowers(_ dt: Double, reduceMotion: Bool) {
+        let followers = placed.filter { $0.value.mover == nil && $0.value.visible && $0.value.effect == .followMe && tweens[$0.key] == nil }
+        guard !followers.isEmpty else { return }
+        var reading: SIMD3<Float>?
+        var hasReading = false
+        #if !targetEnvironment(simulator)
+        if clock - lastPersonReading >= personReadingInterval, !isHandingOver, let frame = arView.session.currentFrame {
+            lastPersonReading = clock
+            reading = StagePersonFrameReader.worldTarget(from: frame)
+            hasReading = true
+        }
+        #endif
+        for (id, var item) in followers {
+            item.hoverTime += dt
+            item.follower.timeConstant = reduceMotion ? 0.4 : 0.18
+            if hasReading { item.follower.observe(reading, at: clock) }
+            let hover = SIMD3<Float>(0, StageEffectMath.hoverHeight(time: item.hoverTime, reduceMotion: reduceMotion), 0)
+            let home = item.anchor.convert(position: hover, to: nil)
+            let start = item.content.position(relativeTo: nil)
+            let world = item.follower.advance(dt: dt, now: clock, home: home, start: start)
+            item.content.position = item.anchor.convert(position: world, from: nil)
+            if !reduceMotion {
+                item.content.orientation = simd_quatf(angle: Float(item.hoverTime * 0.35), axis: [0, 1, 0])
+            }
+            placed[id] = item
         }
     }
 
@@ -319,10 +383,25 @@ final class StageRenderer: NSObject, StageRendering {
         let nextConfiguration = configuration(for: camera)
         let switchTimestamp = arView.session.currentFrame?.timestamp ?? frame.timestamp
         arView.session.run(nextConfiguration, options: [])
-        if let newCamera = await settledCameraTransform(after: switchTimestamp),
-           let map = StageCameraHandover.oldToNew(oldCamera, newCamera) {
+        let previousCamera = activeCamera
+        let settled = await settledCameraTransform(after: switchTimestamp)
+        #if DEBUG
+        HandoverLog.append("--- \(Date()) \(previousCamera.rawValue) -> \(camera.rawValue): settled=\(settled != nil) objects=\(oldTransforms.count)")
+        #endif
+        if let newCamera = settled,
+           let map = StageCameraHandover.oldToNew(oldCamera, from: previousCamera, newCamera, to: camera) {
             repinObjects(oldTransforms, using: map)
             activeCamera = camera
+            #if DEBUG
+            // Where each object now sits in the new camera's own frame: z below zero means in front of the lens.
+            let view = simd_inverse(newCamera)
+            for (id, old) in oldTransforms {
+                let before = simd_inverse(oldCamera) * old.columns.3
+                let after = view * (map * old).columns.3
+                HandoverLog.append(String(format: "%@ old-camera xyz %.2f %.2f %.2f | new-camera xyz %.2f %.2f %.2f",
+                                          String(id.uuidString.prefix(4)), before.x, before.y, before.z, after.x, after.y, after.z))
+            }
+            #endif
             return
         }
 
@@ -332,7 +411,8 @@ final class StageRenderer: NSObject, StageRendering {
         let restoredCamera = await Task { @MainActor in
             await self.settledCameraTransform(after: rollbackTimestamp)
         }.value
-        guard let restoredCamera, let map = StageCameraHandover.oldToNew(oldCamera, restoredCamera) else {
+        guard let restoredCamera,
+              let map = StageCameraHandover.oldToNew(oldCamera, from: previousCamera, restoredCamera, to: previousCamera) else {
             // The old coordinates are no longer valid. Hide those objects until they are placed again.
             for id in oldTransforms.keys { placed[id]?.anchor.isEnabled = false }
             throw .stageLost
@@ -613,6 +693,7 @@ final class StageRenderer: NSObject, StageRendering {
         entry.content.position = .zero
         entry.content.orientation = simd_quatf(angle: 0, axis: [0, 1, 0])
         if !entry.visible { placed[id]?.hoverTime = 0 }
+        placed[id]?.follower.reset()
         switch mode {
         case .setup:
             entry.content.isEnabled = true

@@ -421,6 +421,8 @@ private struct TestTriggers: View {
         case .nod: "Nod"
         case .shake: "Shake"
         case .flick: "Flick"
+        case .wristMove: "Wrist move"
+        case .headMove: "Head move"
         }
     }
 }

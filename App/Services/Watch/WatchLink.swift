@@ -30,11 +30,15 @@ final class WatchLink {
     private(set) var isPaired = false
     private(set) var isAppInstalled = false
     private(set) var isDemo = false
+    private(set) var isReachable = false
+    private(set) var wristMoveTakes = 0
     /// Called on the main actor once for each gesture the Watch sends (never for demo data). The app points this at the stage.
     @ObservationIgnored var onGesture: ((WristGesture) -> Void)?
+    @ObservationIgnored var onMoveStatus: ((MoveStatus) -> Void)?
 
     private let receiver = WatchReceiver()
     private var demoTask: Task<Void, Never>?
+    @ObservationIgnored private var lastMoveCommand: UUID?
     /// The highest gesture sequence handled from each Watch app run.
     private var handledSequence: [UUID: Int] = [:]
     private let historyLimit = 150   // 30 s at 5 frames a second
@@ -45,9 +49,15 @@ final class WatchLink {
     init() {
         receiver.onFrame = { [weak self] frame in self?.receive(frame, fromDemo: false) }
         receiver.onGesture = { [weak self] event in self?.receive(event, fromDemo: false) }
+        receiver.onMoveStatus = { [weak self] status in
+            if case .saved(let takes) = status { self?.wristMoveTakes = takes }
+            self?.onMoveStatus?(status)
+        }
+        receiver.onReachabilityChange = { [weak self] reachable in self?.isReachable = reachable }
         receiver.onPairing = { [weak self] paired, installed in
             self?.isPaired = paired
             self?.isAppInstalled = installed
+            if !paired || !installed { self?.wristMoveTakes = 0 }
         }
         receiver.activate()
         #if DEBUG
@@ -67,6 +77,22 @@ final class WatchLink {
 
     func count(of gesture: WristGesture) -> Int { gestureCounts[gesture, default: 0] }
 
+    @discardableResult
+    func send(_ command: MoveCommand) -> Bool {
+        guard receiver.isSupported else { return false }
+        let session = WCSession.default
+        guard session.activationState == .activated, session.isReachable else { return false }
+        let request = UUID()
+        lastMoveCommand = request
+        session.sendMessage(MoveMessage.encode(command), replyHandler: nil) { @Sendable [weak self] _ in
+            Task { @MainActor in
+                guard let self, self.lastMoveCommand == request else { return }
+                self.onMoveStatus?(.failed("The Watch didn't answer. Open the Watch app."))
+            }
+        }
+        return true
+    }
+
     func setDemo(_ on: Bool) {
         guard on != isDemo else { return }
         isDemo = on
@@ -79,6 +105,7 @@ final class WatchLink {
     }
 
     private func receive(_ frame: SensorFrame, fromDemo: Bool) {
+        if !fromDemo, let takes = frame.wristMoveTakes { wristMoveTakes = takes }
         guard fromDemo == isDemo else { return }   // real frames don't mix into a demo run
         latest = frame
         history.append(frame)
@@ -121,6 +148,8 @@ final class WatchLink {
 nonisolated final class WatchReceiver: NSObject, WCSessionDelegate, @unchecked Sendable {
     var onFrame: (@MainActor (SensorFrame) -> Void)?
     var onGesture: (@MainActor (GestureEvent) -> Void)?
+    var onMoveStatus: (@MainActor (MoveStatus) -> Void)?
+    var onReachabilityChange: (@MainActor (Bool) -> Void)?
     var onPairing: (@MainActor (Bool, Bool) -> Void)?
 
     var isSupported: Bool { WCSession.isSupported() }
@@ -132,11 +161,20 @@ nonisolated final class WatchReceiver: NSObject, WCSessionDelegate, @unchecked S
     }
 
     private func deliver(_ message: [String: Any]) {
+        if let status = MoveMessage.decodeStatus(message) {
+            let handler = onMoveStatus
+            Task { @MainActor in handler?(status) }
+            return
+        }
         if let event = WatchMessage.decodeGesture(message) {
             let handler = onGesture
             Task { @MainActor in handler?(event) }
             return
         }
+        deliverFrame(message)
+    }
+
+    private func deliverFrame(_ message: [String: Any]) {
         guard let frame = WatchMessage.decodeFrame(message) else { return }
         let handler = onFrame
         Task { @MainActor in handler?(frame) }
@@ -149,17 +187,31 @@ nonisolated final class WatchReceiver: NSObject, WCSessionDelegate, @unchecked S
         Task { @MainActor in handler?(paired, installed) }
     }
 
-    func session(_ session: WCSession, activationDidCompleteWith activationState: WCSessionActivationState, error: (any Error)?) {
-        publishPairing(session)
+    private func publishReachability(_ session: WCSession) {
+        let reachable = session.activationState == .activated && session.isReachable
+        let handler = onReachabilityChange
+        Task { @MainActor in handler?(reachable) }
     }
 
-    func sessionWatchStateDidChange(_ session: WCSession) { publishPairing(session) }
+    func session(_ session: WCSession, activationDidCompleteWith activationState: WCSessionActivationState, error: (any Error)?) {
+        publishPairing(session)
+        publishReachability(session)
+    }
+
+    func sessionWatchStateDidChange(_ session: WCSession) {
+        publishPairing(session)
+        publishReachability(session)
+    }
+    func sessionReachabilityDidChange(_ session: WCSession) { publishReachability(session) }
     func session(_ session: WCSession, didReceiveMessage message: [String: Any]) { deliver(message) }
     // Application context only ever holds a frame (gestures are never queued), so no gesture can arrive late this way.
     func session(_ session: WCSession, didReceiveApplicationContext applicationContext: [String: Any]) {
         guard WatchMessage.decodeGesture(applicationContext) == nil else { return }
-        deliver(applicationContext)
+        deliverFrame(applicationContext)
     }
-    func sessionDidBecomeInactive(_ session: WCSession) {}
-    func sessionDidDeactivate(_ session: WCSession) { session.activate() }   // after switching Watches
+    func sessionDidBecomeInactive(_ session: WCSession) { publishReachability(session) }
+    func sessionDidDeactivate(_ session: WCSession) {
+        publishReachability(session)
+        session.activate()   // after switching Watches
+    }
 }

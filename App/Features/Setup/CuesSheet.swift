@@ -116,6 +116,9 @@ struct CueEditor: View {
                     }
                 }
 
+                // MOVES: record a custom wrist or head move, used by "My wrist move" and "My head move".
+                RecordMoveRow()
+
                 if case let .follows(leader, delay) = item.start {
                     Picker("Follows", selection: Binding(
                         get: { leader },
