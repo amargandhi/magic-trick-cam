@@ -348,6 +348,11 @@ struct PerformOverlay: View {
             notes
             HStack(spacing: Tokens.Space.sm) {
                 SecondaryCapsule(title: "Redo", symbol: "arrow.counterclockwise", fills: true) { start() }
+                // The camera for the next take, beside Redo.
+                LiveCameraButton(compact: true) {
+                    cameraError = nil
+                    cameraTarget = store.camera == .back ? .front : .back
+                }
                 SecondaryCapsule(title: "Done", symbol: "checkmark", fills: true) { leave() }
                     .accessibilityHint("Back to the scene")
             }
