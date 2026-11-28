@@ -193,6 +193,9 @@ struct PerformOverlay: View {
                 Text("Start recording")
                     .font(Tokens.Typo.headline)
                     .foregroundStyle(Tokens.Palette.ink)
+                    .padding(.horizontal, Tokens.Space.sm)
+                    .padding(.vertical, Tokens.Space.xxs)
+                    .cameraPanel(Capsule())
                     .accessibilityHidden(true)
             }
             .frame(maxWidth: .infinity)

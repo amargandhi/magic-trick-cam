@@ -233,6 +233,9 @@ private struct ScenePanel: View {
                         .font(Tokens.Typo.caption)
                         .fontWeight(.semibold)
                         .foregroundStyle(store.items.isEmpty ? Tokens.Palette.ink3 : Tokens.Palette.ink)
+                        .padding(.horizontal, Tokens.Space.sm)
+                        .padding(.vertical, Tokens.Space.xxs)
+                        .cameraPanel(Capsule())
                         .accessibilityHidden(true)
                 }
 
