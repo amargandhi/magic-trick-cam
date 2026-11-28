@@ -74,6 +74,7 @@ if ! xcodebuild \
     -scheme MagicTrickCamWatch \
     -configuration Debug \
     -destination "id=$UDID" \
+    -destination-timeout "${DESTINATION_TIMEOUT:-600}" \
     -derivedDataPath "$DERIVED" \
     -skipPackagePluginValidation \
     -onlyUsePackageVersionsFromResolvedFile \
