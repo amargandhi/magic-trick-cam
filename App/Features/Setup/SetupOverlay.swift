@@ -144,8 +144,7 @@ private struct MakeScenePanel: View {
 
             Button("Finish scene") { finish() }
                 .primaryAction()
-                // Matches the sheets when enabled; stays quiet on the dark panel while the scan runs.
-                .environment(\.colorScheme, store.scan == .ready ? buttonScheme : .dark)
+                // Same dark-polarity primary as the add sheet and Perform.
                 .disabled(store.scan != .ready)
                 .accessibilityHint(store.scan == .ready ? "Goes on to adding objects and backgrounds"
                                    : "Available once the scene is ready")
