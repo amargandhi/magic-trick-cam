@@ -22,6 +22,56 @@ nonisolated final class PhoneLink: NSObject, WCSessionDelegate, @unchecked Senda
         WCSession.isSupported() && WCSession.default.activationState == .activated && WCSession.default.isReachable
     }
 
+    @MainActor
+    func reconnect(onResult: @escaping @MainActor (String) -> Void) {
+        guard WCSession.isSupported() else {
+            onResult("WatchConnectivity not supported")
+            publishReachability(false)
+            return
+        }
+
+        let session = WCSession.default
+        defer { publishReachability(session) }
+        session.delegate = self
+        guard session.activationState == .activated else {
+            session.activate()
+            onResult("Starting connection…")
+            return
+        }
+
+        let ping = ["ping": Date().timeIntervalSince1970]
+        if session.isReachable {
+            session.sendMessage(ping, replyHandler: nil) { error in
+                let note = "Ping failed: " + error.localizedDescription
+                Task { @MainActor in onResult(note) }
+            }
+            onResult("Ping sent")
+        } else {
+            let note = "iPhone not reachable. Open Magic Trick Cam on the iPhone."
+            do {
+                try session.updateApplicationContext(ping)
+                onResult(note)
+            } catch {
+                onResult(error.localizedDescription + "\n" + note)
+            }
+        }
+    }
+
+    var diagnostics: String {
+        guard WCSession.isSupported() else { return "Session: unsupported · iPhone app: unknown · Reachable: no" }
+        let session = WCSession.default
+        let state: String
+        switch session.activationState {
+        case .notActivated: state = "notActivated"
+        case .inactive: state = "inactive"
+        case .activated: state = "activated"
+        @unknown default: state = "unknown"
+        }
+        let installed = session.isCompanionAppInstalled ? "installed" : "not installed"
+        let reachable = session.isReachable ? "yes" : "no"
+        return "Session: \(state) · iPhone app: \(installed) · Reachable: \(reachable)"
+    }
+
     /// Sends one gesture now. Returns false (and drops it) when the iPhone isn't reachable.
     @discardableResult
     func send(_ event: GestureEvent) -> Bool {
@@ -69,7 +119,10 @@ nonisolated final class PhoneLink: NSObject, WCSessionDelegate, @unchecked Senda
     }
 
     private func publishReachability(_ session: WCSession) {
-        let reachable = session.activationState == .activated && session.isReachable
+        publishReachability(session.activationState == .activated && session.isReachable)
+    }
+
+    private func publishReachability(_ reachable: Bool) {
         let handler = onReachabilityChange
         Task { @MainActor in handler?(reachable) }
     }

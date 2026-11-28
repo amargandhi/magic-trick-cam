@@ -33,6 +33,19 @@ struct WatchHomeView: View {
                 .accessibilityHint(sensors.isPhoneReachable ? "" :
                     "Open Magic Trick Cam on the iPhone. Gestures are not sent until it is reachable.")
 
+            if !sensors.isPhoneReachable {
+                Button("Connect to iPhone", systemImage: "iphone.radiowaves.left.and.right") {
+                    sensors.connectToPhone()
+                }
+                .buttonStyle(.borderedProminent)
+            }
+
+            if !sensors.connectNote.isEmpty {
+                Text(sensors.connectNote)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+
             if sensors.isRunning {
                 tapButton
                     .buttonStyle(.borderedProminent)

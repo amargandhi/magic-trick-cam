@@ -26,6 +26,7 @@ final class SensorSession {
     /// True when the last gesture was dropped because the iPhone wasn't reachable.
     private(set) var lastGestureDropped = false
     private(set) var isPhoneReachable = false
+    private(set) var connectNote: String = ""
     private(set) var isRecordingMove = false
     /// What the Watch last sent: true = start recording, false = stop, nil = nothing yet.
     private(set) var lastPerformRequest: Bool?
@@ -63,6 +64,27 @@ final class SensorSession {
     var isRunning: Bool { state == .running }
 
     func count(of gesture: WristGesture) -> Int { counts[gesture, default: 0] }
+
+    func connectToPhone() {
+        link.reconnect { [weak self] note in
+            guard let self else { return }
+            self.connectNote = note + "\n" + self.link.diagnostics
+            self.isPhoneReachable = self.link.isReachable
+        }
+
+        Task { @MainActor [weak self] in
+            let clock = ContinuousClock()
+            let start = clock.now
+            for seconds in [1, 3] {
+                try? await clock.sleep(until: start + .seconds(seconds))
+                guard let self, !Task.isCancelled else { return }
+                self.isPhoneReachable = self.link.isReachable
+                if let separator = self.connectNote.lastIndex(of: "\n") {
+                    self.connectNote = String(self.connectNote[...separator]) + self.link.diagnostics
+                }
+            }
+        }
+    }
 
     func toggle() async {
         if isRunning { await stop() } else { await start() }
