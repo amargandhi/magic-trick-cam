@@ -70,6 +70,7 @@ final class StageRenderer: NSObject, StageRendering {
     private var lastHit: ARRaycastResult?
     private weak var coachingOverlay: ARCoachingOverlayView?
     private var isHandingOver = false
+    private let motionBridge = StageMotionBridge()
     #endif
 
     // MARK: Attach
@@ -110,6 +111,7 @@ final class StageRenderer: NSObject, StageRendering {
         #if targetEnvironment(simulator)
         buildSimulatorScene()
         #else
+        motionBridge.start()
         startSession(in: view)
         buildReticle()
         #endif
@@ -366,17 +368,33 @@ final class StageRenderer: NSObject, StageRendering {
         store?.canPlace = camera == .back
         #else
         guard !isHandingOver, let arView,
-              let frame = arView.session.currentFrame, case .normal = frame.camera.trackingState,
+              let initialFrame = arView.session.currentFrame, case .normal = initialFrame.camera.trackingState,
               let previousConfiguration = arView.session.configuration else { throw .notTracking }
         if camera == .front, !supportsFrontCamera { throw .unsupported }
 
+        isHandingOver = true
+        let waitClock = ContinuousClock()
+        let waitStarted = waitClock.now
+        await waitForSteadyCamera(until: waitStarted + .seconds(3))
+        #if DEBUG
+        let wait = waitStarted.duration(to: waitClock.now).components
+        let waitSeconds = Double(wait.seconds) + Double(wait.attoseconds) / 1e18
+        #endif
+        guard !Task.isCancelled else {
+            isHandingOver = false
+            throw .timedOut
+        }
+        guard let frame = arView.session.currentFrame else {
+            isHandingOver = false
+            throw .notTracking
+        }
         let oldCamera = frame.camera.transform
+        let oldYaw = motionBridge.yaw()
         var oldTransforms: [UUID: simd_float4x4] = [:]
         for (id, entry) in placed where entry.mover == nil {
             oldTransforms[id] = entry.anchor.transformMatrix(relativeTo: nil)
         }
 
-        isHandingOver = true
         lastHit = nil
         reticle?.isEnabled = false
         store?.canPlace = false
@@ -399,11 +417,13 @@ final class StageRenderer: NSObject, StageRendering {
         arView.session.run(nextConfiguration, options: [])
         let previousCamera = activeCamera
         let settled = await settledCameraTransform(after: switchTimestamp)
+        let turn = Self.yawChange(from: oldYaw, to: settled?.yaw)
         #if DEBUG
-        HandoverLog.append("--- \(Date()) \(previousCamera.rawValue) -> \(camera.rawValue): settled=\(settled != nil) objects=\(oldTransforms.count)")
+        let motionLog = String(format: "turn=%.2f deg steadyWait=%.2f s", turn * 180 / .pi, waitSeconds)
+        HandoverLog.append("--- \(Date()) \(previousCamera.rawValue) -> \(camera.rawValue): settled=\(settled != nil) objects=\(oldTransforms.count) \(motionLog)")
         #endif
-        if let newCamera = settled,
-           let map = StageCameraHandover.oldToNew(oldCamera, from: previousCamera, newCamera, to: camera) {
+        if let newCamera = settled?.transform,
+           let map = StageCameraHandover.oldToNew(oldCamera, from: previousCamera, newCamera, to: camera, turnedBy: turn) {
             repinObjects(oldTransforms, using: map)
             activeCamera = camera
             #if DEBUG
@@ -425,8 +445,11 @@ final class StageRenderer: NSObject, StageRendering {
         let restoredCamera = await Task { @MainActor in
             await self.settledCameraTransform(after: rollbackTimestamp)
         }.value
+        let rollbackTurn = Self.yawChange(from: oldYaw, to: restoredCamera?.yaw)
         guard let restoredCamera,
-              let map = StageCameraHandover.oldToNew(oldCamera, from: previousCamera, restoredCamera, to: previousCamera) else {
+              let map = StageCameraHandover.oldToNew(
+                  oldCamera, from: previousCamera, restoredCamera.transform, to: previousCamera, turnedBy: rollbackTurn
+              ) else {
             // The old coordinates are no longer valid. Hide those objects until they are placed again.
             for id in oldTransforms.keys { placed[id]?.anchor.isEnabled = false }
             throw .stageLost
@@ -455,8 +478,43 @@ final class StageRenderer: NSObject, StageRendering {
         return config
     }
 
+    /// A rolling window catches movement even if the phone returns to its starting pose.
+    private func waitForSteadyCamera(until deadline: ContinuousClock.Instant) async {
+        let clock = ContinuousClock()
+        let steadyDuration = 0.4
+        let minimumRotationDot = cos(Float(1.5) * .pi / 360)
+        var samples: [(timestamp: TimeInterval, position: SIMD4<Float>, rotation: simd_quatf)] = []
+
+        while clock.now < deadline {
+            if let frame = arView.session.currentFrame, case .normal = frame.camera.trackingState {
+                let timestamp = frame.timestamp
+                if let last = samples.last, timestamp - last.timestamp > 0.15 { samples.removeAll() }
+                if timestamp > (samples.last?.timestamp ?? -.infinity) {
+                    let transform = frame.camera.transform
+                    let position = transform.columns.3
+                    let rotation = simd_normalize(simd_quatf(transform))
+                    while samples.count > 1, timestamp - samples[1].timestamp >= steadyDuration {
+                        samples.removeFirst()
+                    }
+                    if let moved = samples.lastIndex(where: {
+                        simd_distance(position, $0.position) >= 0.015
+                            || abs(simd_dot(rotation.vector, $0.rotation.vector)) <= minimumRotationDot
+                    }) {
+                        samples.removeFirst(moved + 1)
+                    }
+                    samples.append((timestamp, position, rotation))
+                    if let first = samples.first, timestamp - first.timestamp >= steadyDuration { return }
+                }
+            } else {
+                samples.removeAll()
+            }
+            let nextPoll = min(clock.now + .milliseconds(50), deadline)
+            guard (try? await clock.sleep(until: nextPoll)) != nil else { return }
+        }
+    }
+
     /// Use fresh frames so a stalled feed cannot count as steady tracking.
-    private func settledCameraTransform(after timestamp: TimeInterval) async -> simd_float4x4? {
+    private func settledCameraTransform(after timestamp: TimeInterval) async -> (transform: simd_float4x4, yaw: Double?)? {
         let clock = ContinuousClock()
         let deadline = clock.now + .seconds(8)
         var lastTimestamp = timestamp
@@ -476,9 +534,15 @@ final class StageRenderer: NSObject, StageRendering {
             }
             let start = normalSince ?? frame.timestamp
             normalSince = start
-            if frame.timestamp - start >= 0.5 { return frame.camera.transform }
+            if frame.timestamp - start >= 0.5 { return (frame.camera.transform, motionBridge.yaw()) }
         }
         return nil
+    }
+
+    /// Keep the turn continuous across the yaw wrap at half a revolution.
+    private static func yawChange(from old: Double?, to new: Double?) -> Float {
+        guard let old, let new else { return 0 }
+        return Float((new - old).remainder(dividingBy: 2 * .pi))
     }
 
     /// Change the world target so RealityKit can anchor the existing entity in the new session.

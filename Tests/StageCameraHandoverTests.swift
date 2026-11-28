@@ -51,6 +51,35 @@ struct StageCameraHandoverTests {
         expectEqual(map, matrix_identity_float4x4)
     }
 
+    @Test func positiveTurnKeepsTheObjectInPlaceAfterAFlip() throws {
+        let turn: Float = .pi / 9
+        let distance: Float = 3.4
+        let back = pose(position: [1, 1.5, -2])
+        let turned = back * pose(yaw: turn)
+        let newWorld = pose(yaw: -.pi / 2, position: [3, 0, -1])
+        let front = newWorld * frontCamera(for: turned)
+        let oldPoint = back * SIMD4<Float>(0, 0, distance, 1)
+        let expected = newWorld * oldPoint
+
+        let corrected = try #require(StageCameraHandover.oldToNew(back, from: .back, front, to: .front, turnedBy: turn))
+        let uncorrected = try #require(StageCameraHandover.oldToNew(back, from: .back, front, to: .front, turnedBy: 0))
+
+        #expect(simd_distance(corrected * oldPoint, expected) < 0.0001)
+        let expectedError = 2 * distance * sin(turn / 2)
+        #expect(abs(simd_distance(uncorrected * oldPoint, expected) - expectedError) < 0.0001)
+    }
+
+    @Test func explicitZeroTurnMatchesTheDefaultExactly() throws {
+        let oldCamera = pose(position: [1, 2, 3])
+        let newCamera = pose(yaw: .pi / 2, position: [5, 2, -4])
+        let defaultMap = try #require(StageCameraHandover.oldToNew(oldCamera, from: .back, newCamera, to: .back))
+        let zeroTurnMap = try #require(StageCameraHandover.oldToNew(oldCamera, from: .back, newCamera, to: .back, turnedBy: 0))
+
+        for column in 0..<4 {
+            #expect(zeroTurnMap[column] == defaultMap[column])
+        }
+    }
+
     @Test func anObjectOnTheScreenSideIsInFrontOfTheFrontCameraAfterAFlip() throws {
         // The person has turned round: the rocket is on the screen side of the phone, two metres away.
         let back = pose(yaw: .pi / 3, position: [0.5, 1.5, 1])
