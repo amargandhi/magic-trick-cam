@@ -185,6 +185,8 @@ final class StageStore {
     private(set) var items: [StageItem] = []
     private(set) var visible: Set<UUID> = []
     private(set) var mode: StageMode = .setup
+    /// Keeps gestures from revealing the trick before the countdown ends.
+    private(set) var cuesArmed = true
     /// The last gesture handled, for the "it worked" readout in setup.
     private(set) var lastGesture: GestureStamp?
     /// The renderer sets this: true while the reticle rests on a surface.
@@ -241,6 +243,11 @@ final class StageStore {
         }
         if item.start != items[index].start { generation += 1 }   // drop delayed changes from the old rule
         items[index] = item
+        if item.kind.isBackdrop, item.startsVisible {
+            for other in items.indices where other != index && items[other].kind.isBackdrop {
+                items[other].startsVisible = false
+            }
+        }
     }
 
     func remove(_ id: UUID) {
@@ -270,10 +277,10 @@ final class StageStore {
 
     // MARK: Running
 
-    /// A wrist gesture arrived (or the person pressed a "Try it" button). Works in both modes, so cues can be
-    /// rehearsed during setup.
+    /// Record gestures during the countdown too, so the readout still shows they arrived.
     func handle(_ gesture: WristGesture) {
         lastGesture = GestureStamp(gesture: gesture, date: .now)
+        guard cuesArmed else { return }
         run(CueEngine.changes(for: gesture, items: items, visible: visible))
     }
 
@@ -299,16 +306,25 @@ final class StageStore {
 
     func setMode(_ newMode: StageMode) {
         mode = newMode
+        cuesArmed = newMode == .setup
         generation += 1
         if newMode == .perform { selection = nil }
         renderer?.setMode(newMode)
         resetVisibility()
     }
 
+    /// Restore the opening state before accepting gestures for the take.
+    func beginPerformance() {
+        resetVisibility()
+        cuesArmed = true
+    }
+
     /// Back to the opening state: only the items marked "starts visible" are shown.
     func resetVisibility() {
         generation += 1
-        visible = Set(items.filter(\.startsVisible).map(\.id))
+        let openingItems = items.filter(\.startsVisible)
+        let firstBackdrop = openingItems.first { $0.kind.isBackdrop }?.id
+        visible = Set(openingItems.filter { !$0.kind.isBackdrop || $0.id == firstBackdrop }.map(\.id))
         for item in items {
             renderer?.setVisible(visible.contains(item.id), for: item, animated: false)
         }

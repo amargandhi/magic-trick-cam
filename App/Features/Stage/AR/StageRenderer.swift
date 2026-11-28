@@ -135,7 +135,7 @@ final class StageRenderer: NSObject, StageRendering {
     #else
     private func startSession(in view: UIView) {
         let config = ARWorldTrackingConfiguration()
-        config.planeDetection = [.horizontal, .vertical]
+        config.planeDetection = [.horizontal]
         config.environmentTexturing = .automatic
         if ARWorldTrackingConfiguration.supportsSceneReconstruction(.mesh) {
             config.sceneReconstruction = .mesh
@@ -148,7 +148,7 @@ final class StageRenderer: NSObject, StageRendering {
 
         let coaching = ARCoachingOverlayView()
         coaching.session = arView.session
-        coaching.goal = .anyPlane
+        coaching.goal = .horizontalPlane
         coaching.activatesAutomatically = true
         coaching.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(coaching)
@@ -174,8 +174,8 @@ final class StageRenderer: NSObject, StageRendering {
     private func raycastFromCentre() -> ARRaycastResult? {
         guard let frame = arView.session.currentFrame, case .normal = frame.camera.trackingState else { return nil }
         let centre = CGPoint(x: arView.bounds.midX, y: arView.bounds.midY)
-        return arView.raycast(from: centre, allowing: .existingPlaneGeometry, alignment: .any).first
-            ?? arView.raycast(from: centre, allowing: .estimatedPlane, alignment: .any).first
+        return arView.raycast(from: centre, allowing: .existingPlaneGeometry, alignment: .horizontal).first
+            ?? arView.raycast(from: centre, allowing: .estimatedPlane, alignment: .horizontal).first
     }
 
     private func updateReticle() {
@@ -451,8 +451,6 @@ final class StageRenderer: NSObject, StageRendering {
         let m = hit.worldTransform
         let point = SIMD3<Float>(m.columns.3.x, m.columns.3.y, m.columns.3.z)
         let camera = arView.cameraTransform.translation
-        let normal = SIMD3<Float>(m.columns.1.x, m.columns.1.y, m.columns.1.z)
-        _ = normal
         return (Self.transform(at: point, facing: camera), false)
         #endif
     }

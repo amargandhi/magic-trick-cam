@@ -28,6 +28,7 @@ final class HeadLink {
     private(set) var lastGestureDate: Date?
     private(set) var nodCount = 0
     private(set) var shakeCount = 0
+    /// The app still wants motion while waiting for AirPods to connect.
     private(set) var isRunning = false
     /// Called on the main actor once for each nod or shake. The app points this at the stage.
     @ObservationIgnored var onGesture: ((WristGesture) -> Void)?
@@ -43,9 +44,17 @@ final class HeadLink {
     init() {
         receiver.onSample = { [weak self] pitch, yaw, time in self?.receive(pitch: pitch, yaw: yaw, time: time) }
         receiver.onConnection = { [weak self] connected in
-            self?.isConnected = connected
-            if !connected { self?.lastSampleDate = nil; self?.detector.reset() }
+            guard let self else { return }
+            self.isConnected = connected
+            if connected {
+                if self.isRunning { self.receiver.start() }
+            } else {
+                self.receiver.stop()
+                self.lastSampleDate = nil
+                self.detector.reset()
+            }
         }
+        receiver.startConnectionUpdates()
     }
 
     func status(at now: Date = .now) -> Status {
@@ -60,17 +69,19 @@ final class HeadLink {
 
     /// Safe to call more than once. Asks for Motion & Fitness access the first time.
     func start() {
-        guard !isRunning, receiver.isAvailable else { return }
+        guard !isRunning else { return }
         isRunning = true
         detector.reset()
         haptic.prepare()
-        receiver.start()
+        receiver.startConnectionUpdates()
+        if isConnected || receiver.isAvailable { receiver.start() }
     }
 
     func stop() {
-        guard isRunning else { return }
         isRunning = false
         receiver.stop()
+        receiver.stopConnectionUpdates()
+        isConnected = false
         lastSampleDate = nil
         detector.reset()
     }
@@ -103,10 +114,21 @@ nonisolated final class HeadReceiver: NSObject, CMHeadphoneMotionManagerDelegate
 
     var isAvailable: Bool { manager.isDeviceMotionAvailable }
 
+    func startConnectionUpdates() {
+        guard !manager.isConnectionStatusActive else { return }
+        manager.startConnectionStatusUpdates()
+    }
+
+    func stopConnectionUpdates() {
+        guard manager.isConnectionStatusActive else { return }
+        manager.stopConnectionStatusUpdates()
+    }
+
     func start() {
+        guard !manager.isDeviceMotionActive else { return }
         let handler = onSample
-        manager.startDeviceMotionUpdates(to: .main) { motion, _ in
-            guard let motion else { return }
+        manager.startDeviceMotionUpdates(to: .main) { [weak self] motion, _ in
+            guard let motion, self?.manager.isDeviceMotionActive == true else { return }
             let pitch = motion.attitude.pitch
             let yaw = motion.attitude.yaw
             let time = motion.timestamp
@@ -121,6 +143,9 @@ nonisolated final class HeadReceiver: NSObject, CMHeadphoneMotionManagerDelegate
 
     private func publish(_ connected: Bool) {
         let handler = onConnection
-        Task { @MainActor in handler?(connected) }
+        Task { @MainActor [weak self] in
+            guard self?.manager.isConnectionStatusActive == true else { return }
+            handler?(connected)
+        }
     }
 }

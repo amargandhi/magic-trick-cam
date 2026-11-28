@@ -224,7 +224,7 @@ struct PerformOverlay: View {
                 try? await Task.sleep(for: .seconds(1))
                 if Task.isCancelled { return }
             }
-            store.resetVisibility()
+            store.beginPerformance()
             phase = .recording(since: .now, capturing: capturing)
         }
     }
