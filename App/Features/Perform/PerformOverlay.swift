@@ -227,9 +227,12 @@ struct PerformOverlay: View {
 
     /// The red control centred where Perform was on the scene, with a quieter action on the leading side.
     private func shutterRow(@ViewBuilder leading: () -> some View, label: String, action: @escaping () -> Void) -> some View {
-        HStack(alignment: .center, spacing: Tokens.Space.sm) {
-            // Equal side columns keep the shutter on the centre line.
-            leading().frame(maxWidth: .infinity, alignment: .leading).layoutPriority(-1)
+        // The shutter is centred on its own; the quieter action sits on the leading edge beside it.
+        ZStack {
+            HStack(spacing: 0) {
+                leading()
+                Spacer(minLength: 0)
+            }
             VStack(spacing: Tokens.Space.xs) {
                 RecordButton(label: label == "Start" ? "Start recording" : label,
                              hint: "Recording starts, then a \(Layout.countdownSeconds)-second countdown",
@@ -241,7 +244,6 @@ struct PerformOverlay: View {
                     .fixedSize()
                     .accessibilityHidden(true)
             }
-            Color.clear.frame(maxWidth: .infinity, maxHeight: 1)
         }
     }
 
@@ -506,6 +508,7 @@ struct PerformOverlay: View {
 struct SecondaryCapsule: View {
     let title: String
     let symbol: String
+    /// Inside a card: fills its share of the row and draws no chrome of its own (no glass on glass).
     var fills = false
     let action: () -> Void
 
@@ -517,12 +520,19 @@ struct SecondaryCapsule: View {
                 .foregroundStyle(Tokens.Palette.ink)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: !fills, vertical: true)
-                .padding(.horizontal, fills ? Tokens.Space.md : Tokens.Space.sm)
+                .padding(.horizontal, fills ? Tokens.Space.xs : Tokens.Space.sm)
                 .frame(maxWidth: fills ? .infinity : nil, minHeight: Tokens.Space.touch)
                 .contentShape(Capsule())
         }
         .buttonStyle(.plain)
-        .cameraPanel(Capsule())
+        .modifier(CapsuleChrome(isOn: !fills))
+    }
+}
+
+private struct CapsuleChrome: ViewModifier {
+    let isOn: Bool
+    func body(content: Content) -> some View {
+        if isOn { content.cameraPanel(Capsule()) } else { content }
     }
 }
 

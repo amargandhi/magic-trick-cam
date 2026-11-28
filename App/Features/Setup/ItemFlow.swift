@@ -60,6 +60,8 @@ struct ItemFlowSheet: View {
             .presentationBackgroundInteraction(.enabled(upThrough: .medium))
             .presentationBackground(Tokens.Palette.sheet)
             .interactiveDismissDisabled(current.step == .place)
+            // Dark like the camera chrome behind it, as in a pro camera app.
+            .environment(\.colorScheme, .dark)
             .onChange(of: current.step, initial: true) { _, step in
                 // Where stays short so the room shows; the choices get the whole sheet, so no row is cut off.
                 detent = step == .place ? Layout.placeDetent : .large
@@ -91,12 +93,14 @@ private struct ItemFlowStep: View {
                 if canGoBack {
                     ToolbarItem(placement: .topBarLeading) {
                         Button("Back", systemImage: "chevron.backward") { back() }
+                            .tint(Tokens.Palette.ink)
                     }
                 }
                 // Close is always in the same place. Before anything is placed it cancels; after that it keeps
                 // the item as it is, like a swipe down.
                 ToolbarItem(placement: .topBarTrailing) {
                     Button(flow.itemID == nil ? "Cancel" : "Close", systemImage: "xmark") { close() }
+                        .tint(Tokens.Palette.ink)
                 }
             }
     }
@@ -196,7 +200,8 @@ private struct WhatStep: View {
                     .foregroundStyle(Tokens.Palette.ink2)
                     .fixedSize(horizontal: false, vertical: true)
 
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: Layout.trayChoiceWidth), spacing: Tokens.Space.sm, alignment: .top)],
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Tokens.Space.sm, alignment: .top),
+                                         count: Layout.kindColumns),
                           spacing: Tokens.Space.sm) {
                     ForEach(showsBackdrops ? ItemKind.backdrops : ItemKind.objects) { choice in
                         KindTile(kind: choice, isSelected: choice == kind) { kind = choice }
@@ -253,7 +258,7 @@ struct KindTile: View {
                                 in: RoundedRectangle(cornerRadius: Tokens.Radius.glass / 2))
                     .overlay {
                         RoundedRectangle(cornerRadius: Tokens.Radius.glass / 2)
-                            .strokeBorder(isSelected ? accent.fill : Color.clear, lineWidth: Tokens.Stroke.selected * 2)
+                            .strokeBorder(isSelected ? accent.fill : Color.clear, lineWidth: Tokens.Stroke.selected)
                     }
                 Text(kind.title)
                     .font(Tokens.Typo.caption)
@@ -419,14 +424,14 @@ private struct TriggerStep: View {
                         gestureRow(gesture, item)
                     }
                 } header: {
-                    Text(watchLive ? "Apple Watch" : "Apple Watch · not connected")
+                    sectionHeader(watchLive ? "Apple Watch" : "Apple Watch · not connected")
                 }
                 Section {
                     ForEach([WristGesture.nod, .shake]) { gesture in
                         gestureRow(gesture, item)
                     }
                 } header: {
-                    Text(headLive ? "AirPods" : "AirPods · not connected")
+                    sectionHeader(headLive ? "AirPods" : "AirPods · not connected")
                 } footer: {
                     if !watchLive || !headLive {
                         Text("You can still choose these, and rehearse with Test on the scene.")
@@ -438,7 +443,7 @@ private struct TriggerStep: View {
                     // MOVES: record a custom wrist or head move, used by "My wrist move" and "My head move".
                     RecordMoveRow()
                 } header: {
-                    Text("My move")
+                    sectionHeader("My move")
                 } footer: {
                     Text("Record a move of your own once, then use it as a trigger.")
                 }
@@ -468,7 +473,7 @@ private struct TriggerStep: View {
                         .accessibilityValue(CueWords.seconds(delay))
                     }
                 } header: {
-                    Text("Linked")
+                    sectionHeader("Linked")
                 }
                 Section {
                     Toggle("Starts visible", isOn: Binding(
@@ -493,6 +498,13 @@ private struct TriggerStep: View {
         } else {
             ItemGone()
         }
+    }
+
+    private func sectionHeader(_ title: String) -> some View {
+        Text(title)
+            .font(Tokens.Typo.caption)
+            .foregroundStyle(Tokens.Palette.ink2)
+            .textCase(nil)
     }
 
     private func gestureRow(_ gesture: WristGesture, _ item: StageItem) -> some View {
