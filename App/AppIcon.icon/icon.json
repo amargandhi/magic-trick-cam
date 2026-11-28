@@ -1,0 +1,300 @@
+{
+  "features": [
+    "refractivity",
+    "specular-location"
+  ],
+  "fill": {
+    "linear-gradient": [
+      "extended-srgb:0.45882,0.27843,0.79608,1.00000",
+      "extended-srgb:0.12941,0.04706,0.26667,1.00000"
+    ]
+  },
+  "fill-specializations": [
+    {
+      "appearance": "dark",
+      "value": {
+        "linear-gradient": [
+          "extended-srgb:0.15294,0.08627,0.27059,1.00000",
+          "extended-srgb:0.05882,0.03529,0.11765,1.00000"
+        ]
+      }
+    }
+  ],
+  "groups": [
+    {
+      "name": "Starburst",
+      "layers": [
+        {
+          "name": "Starburst",
+          "image-name": "09 Starburst.svg",
+          "glass": true,
+          "fill": {
+            "linear-gradient": [
+              "extended-srgb:0.98824,0.94118,1.00000,1.00000",
+              "extended-srgb:0.83137,0.67451,1.00000,1.00000"
+            ]
+          },
+          "fill-specializations": [
+            {
+              "appearance": "tinted",
+              "value": {
+                "solid": "extended-srgb:1.00000,1.00000,1.00000,1.00000"
+              }
+            }
+          ]
+        }
+      ],
+      "lighting": "individual",
+      "specular": true,
+      "translucency": {
+        "enabled": true,
+        "value": 0.14
+      },
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.16
+      },
+      "blend-mode-specializations": [
+        {
+          "appearance": "tinted",
+          "value": "plus-lighter"
+        }
+      ]
+    },
+    {
+      "name": "Wand",
+      "layers": [
+        {
+          "name": "Pale wand tip",
+          "image-name": "08 Wand Tip.svg",
+          "glass": true,
+          "fill": {
+            "linear-gradient": [
+              "extended-srgb:0.95686,0.89804,1.00000,1.00000",
+              "extended-srgb:0.80000,0.66667,1.00000,1.00000"
+            ]
+          },
+          "fill-specializations": [
+            {
+              "appearance": "tinted",
+              "value": {
+                "solid": "extended-srgb:0.96471,0.96471,0.96471,1.00000"
+              }
+            }
+          ]
+        },
+        {
+          "name": "Violet wand handle",
+          "image-name": "07 Wand Handle.svg",
+          "glass": true,
+          "fill": {
+            "linear-gradient": [
+              "extended-srgb:0.57255,0.37647,0.88235,1.00000",
+              "extended-srgb:0.34902,0.18039,0.65882,1.00000"
+            ]
+          },
+          "fill-specializations": [
+            {
+              "appearance": "tinted",
+              "value": {
+                "solid": "extended-srgb:0.58824,0.58824,0.58824,1.00000"
+              }
+            }
+          ]
+        }
+      ],
+      "lighting": "individual",
+      "specular": true,
+      "translucency": {
+        "enabled": true,
+        "value": 0.21
+      },
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.24
+      },
+      "refractivity": {
+        "enabled": true,
+        "strength": 0.36,
+        "depth": 0.54
+      },
+      "blur-material": 0.08,
+      "blur-material-specializations": [
+        {
+          "appearance": "tinted",
+          "value": 0
+        }
+      ],
+      "translucency-specializations": [
+        {
+          "appearance": "tinted",
+          "value": {
+            "enabled": true,
+            "value": 0.16
+          }
+        }
+      ],
+      "blend-mode-specializations": [
+        {
+          "appearance": "tinted",
+          "value": "plus-lighter"
+        }
+      ]
+    },
+    {
+      "name": "Playing Cards",
+      "layers": [
+        {
+          "name": "Spade",
+          "image-name": "06 Spade.svg",
+          "glass": false,
+          "fill": {
+            "linear-gradient": [
+              "extended-srgb:0.27451,0.13333,0.44314,1.00000",
+              "extended-srgb:0.19608,0.09412,0.32157,1.00000"
+            ]
+          },
+          "fill-specializations": [
+            {
+              "appearance": "tinted",
+              "value": {
+                "solid": "extended-srgb:0.14510,0.14510,0.14510,1.00000"
+              }
+            }
+          ]
+        },
+        {
+          "name": "Front playing card",
+          "image-name": "05 Front Card.svg",
+          "glass": true,
+          "fill": {
+            "linear-gradient": [
+              "extended-srgb:0.94118,0.87451,1.00000,1.00000",
+              "extended-srgb:0.66275,0.45882,0.93725,1.00000"
+            ]
+          },
+          "fill-specializations": [
+            {
+              "appearance": "tinted",
+              "value": {
+                "solid": "extended-srgb:0.89804,0.89804,0.89804,1.00000"
+              }
+            }
+          ]
+        },
+        {
+          "name": "Middle playing card",
+          "image-name": "04 Middle Card.svg",
+          "glass": true,
+          "fill": {
+            "linear-gradient": [
+              "extended-srgb:0.78824,0.61176,1.00000,1.00000",
+              "extended-srgb:0.56078,0.38431,0.86275,1.00000"
+            ]
+          },
+          "fill-specializations": [
+            {
+              "appearance": "tinted",
+              "value": {
+                "solid": "extended-srgb:0.72549,0.72549,0.72549,1.00000"
+              }
+            }
+          ]
+        },
+        {
+          "name": "Rear playing card",
+          "image-name": "03 Back Card.svg",
+          "glass": true,
+          "fill": {
+            "linear-gradient": [
+              "extended-srgb:0.66275,0.48627,0.95686,1.00000",
+              "extended-srgb:0.37255,0.20392,0.67451,1.00000"
+            ]
+          },
+          "fill-specializations": [
+            {
+              "appearance": "tinted",
+              "value": {
+                "solid": "extended-srgb:0.53333,0.53333,0.53333,1.00000"
+              }
+            }
+          ]
+        }
+      ],
+      "lighting": "individual",
+      "specular": true,
+      "translucency": {
+        "enabled": true,
+        "value": 0.35
+      },
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.32
+      },
+      "refractivity": {
+        "enabled": true,
+        "strength": 0.57,
+        "depth": 0.54
+      },
+      "blur-material": 0.08,
+      "blur-material-specializations": [
+        {
+          "appearance": "tinted",
+          "value": 0
+        }
+      ],
+      "translucency-specializations": [
+        {
+          "appearance": "tinted",
+          "value": {
+            "enabled": true,
+            "value": 0.2
+          }
+        }
+      ],
+      "blend-mode-specializations": [
+        {
+          "appearance": "tinted",
+          "value": "plus-lighter"
+        }
+      ]
+    },
+    {
+      "name": "Recording Frame",
+      "layers": [
+        {
+          "name": "Viewfinder corners",
+          "image-name": "01 Recording Corners.svg",
+          "glass": true,
+          "fill": {
+            "linear-gradient": [
+              "extended-srgb:0.72157,0.58431,0.93333,1.00000",
+              "extended-srgb:0.50588,0.32941,0.80392,1.00000"
+            ]
+          },
+          "fill-specializations": [
+            {
+              "appearance": "tinted",
+              "value": {
+                "solid": "extended-srgb:0.77255,0.77255,0.77255,1.00000"
+              }
+            }
+          ]
+        }
+      ],
+      "lighting": "individual",
+      "specular": true,
+      "translucency": {
+        "enabled": true,
+        "value": 0.23
+      },
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.18
+      }
+    }
+  ],
+  "supported-platforms": {
+    "squares": "shared"
+  }
+}
