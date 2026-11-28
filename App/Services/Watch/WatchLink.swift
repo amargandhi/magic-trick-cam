@@ -76,6 +76,9 @@ final class WatchLink {
     func status(at now: Date = .now) -> Status {
         if isDemo { return .demo }
         if !receiver.isSupported { return .unsupported }
+        // Reachable means the Watch app is open and talking to the phone, so it is connected even
+        // before gestures are armed (and the pairing flags can lag behind after a re-pair).
+        if isReachable { return .live }
         if !isPaired { return .notPaired }
         if !isAppInstalled { return .appNotInstalled }
         if let latest, latest.isArmed, now.timeIntervalSince(latest.date) < staleAfter { return .live }
