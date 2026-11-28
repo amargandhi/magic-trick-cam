@@ -68,6 +68,8 @@ struct StageScreen: View {
                         }
                 }
                 .presentationDetents([.medium, .large])
+                // Opaque, so the camera chrome and the stage never bleed through the chips.
+                .presentationBackground(Tokens.Palette.sheet)
             }
         }
         .onChange(of: store.selection) { _, id in

@@ -47,6 +47,7 @@ struct CuesSheet: View {
             }
         }
         .presentationDetents([.medium, .large])
+        .presentationBackground(Tokens.Palette.sheet)
     }
 }
 
@@ -215,10 +216,11 @@ struct CueEditor: View {
             groupTitle(title, symbol: symbol)
             ChipFlow(spacing: Tokens.Space.xs) {
                 ForEach(gestures) { gesture in
-                    CueChip(title: gesture.title, symbol: gesture.symbol,
+                    CueChip(title: gesture.chipTitle, symbol: gesture.symbol,
                             isSelected: item.start == .gesture(gesture)) {
                         update { $0.start = .gesture(gesture) }
                     }
+                    .accessibilityLabel(gesture.title)
                 }
             }
         }
@@ -305,6 +307,20 @@ private extension Effect {
         case .flyIn: "arrow.down.right"
         case .float: "arrow.up.to.line"
         case .followMe: "person.and.arrow.left.and.arrow.right"
+        }
+    }
+}
+
+private extension WristGesture {
+    /// One word for a chip; the group heading says which remote, and VoiceOver reads the full title.
+    var chipTitle: String {
+        switch self {
+        case .raise: "Raise"
+        case .turn: "Turn"
+        case .tap: "Tap"
+        case .nod: "Nod"
+        case .shake: "Shake"
+        case .flick: "Flick"
         }
     }
 }

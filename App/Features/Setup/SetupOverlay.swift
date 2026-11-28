@@ -156,17 +156,21 @@ private struct ControlPanel: View {
 
     var body: some View {
         VStack(spacing: Tokens.Space.sm) {
-            modeSwitch
-
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: Tokens.Space.xs) {
-                    ForEach(showsBackdrops ? ItemKind.backdrops : ItemKind.objects) { choice in
-                        PropTile(kind: choice, isSelected: choice == kind) { kind = choice }
+            // The choices are the one glass panel; Place and the record row float under it.
+            VStack(spacing: Tokens.Space.xxs) {
+                modeSwitch
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: Tokens.Space.xs) {
+                        ForEach(showsBackdrops ? ItemKind.backdrops : ItemKind.objects) { choice in
+                            PropTile(kind: choice, isSelected: choice == kind) { kind = choice }
+                        }
                     }
+                    .padding(.horizontal, Tokens.Space.sm)
                 }
-                .padding(.horizontal, Tokens.Space.xxs)
+                .sensoryFeedback(Tokens.Haptic.select, trigger: kind)
             }
-            .sensoryFeedback(Tokens.Haptic.select, trigger: kind)
+            .padding(.bottom, Tokens.Space.sm)
+            .glassEffect(in: RoundedRectangle(cornerRadius: Tokens.Radius.glass))
 
             Button {
                 if store.add(kind) != nil { placed += 1 }
@@ -182,8 +186,6 @@ private struct ControlPanel: View {
 
             shutterRow
         }
-        .padding(Tokens.Space.sm)
-        .glassEffect(in: RoundedRectangle(cornerRadius: Tokens.Radius.glass))
     }
 
     private var placeTitle: String {
@@ -245,14 +247,12 @@ private struct ControlPanel: View {
                 if store.items.isEmpty {
                     Text("Place something first")
                         .font(Tokens.Typo.caption)
-                        .foregroundStyle(Tokens.Palette.ink2)
+                        .foregroundStyle(Tokens.Palette.ink)
                         .multilineTextAlignment(.trailing)
                         .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityHidden(true)
-                } else {
-                    Text("Perform")
-                        .font(Tokens.Typo.caption)
-                        .foregroundStyle(Tokens.Palette.ink2)
+                        .padding(.horizontal, Tokens.Space.sm)
+                        .padding(.vertical, Tokens.Space.xs)
+                        .glassEffect(in: RoundedRectangle(cornerRadius: Tokens.Radius.glass))
                         .accessibilityHidden(true)
                 }
             }

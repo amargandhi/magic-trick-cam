@@ -133,15 +133,16 @@ struct PerformOverlay: View {
     }
 
     private var readyTopBar: some View {
+        // Same places as setup: remotes top-leading, and the way out top-trailing, like a camera's close.
         HStack(spacing: Tokens.Space.sm) {
-            CameraIconButton(symbol: "chevron.backward", label: "Back to setup") { leave() }
-            Spacer(minLength: 0)
             HStack(spacing: Tokens.Space.md) {
                 WatchIndicator()
                 AirPodsIndicator()
             }
             .padding(.horizontal, Tokens.Space.md)
             .glassEffect(in: Capsule())
+            Spacer(minLength: 0)
+            CameraIconButton(symbol: "xmark", label: "Back to setup") { leave() }
         }
     }
 
@@ -170,7 +171,7 @@ struct PerformOverlay: View {
                     .accessibilityAddTraits(.updatesFrequently)
             }
 
-            Text("Recording starts first, then a \(Layout.countdownSeconds)-second countdown gives you time to step into frame. Tap the screen to stop.")
+            Text("A \(Layout.countdownSeconds)-second countdown, then perform. Tap the screen to stop.")
                 .font(Tokens.Typo.caption)
                 .foregroundStyle(Tokens.Palette.ink2)
                 .fixedSize(horizontal: false, vertical: true)
