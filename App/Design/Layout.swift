@@ -21,7 +21,7 @@ nonisolated enum Layout {
     static let trayChoiceWidth: CGFloat = 84
     /// Widest the setup controls get on a wide window, so they stay a phone-sized tray.
     static let trayMaxWidth: CGFloat = 520
-    /// The recording dot while performing.
+    /// The dot in the "Not recording" indicator (nothing is drawn while a recording is captured).
     static let recordDot: CGFloat = 10
     /// The 3-2-1 countdown disc.
     static let countdownDisc: CGFloat = 120

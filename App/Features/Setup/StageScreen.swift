@@ -12,6 +12,10 @@ extension LaunchScreen {
     static let cueEditor: LaunchScreen = "cue-editor"
     /// The stage with sample items and the Cues list open.
     static let cues: LaunchScreen = "cues"
+    /// Perform, frozen on "Starting the recording" (ReplayKit asking for consent).
+    static let performStarting: LaunchScreen = "perform-starting"
+    /// Perform, on the finished screen with a sample video (the Simulator can't record a real one).
+    static let performFinished: LaunchScreen = "perform-finished"
 }
 
 /// Which sheet is up over the setup controls.
@@ -30,6 +34,7 @@ enum SetupSheet: Identifiable, Equatable {
 struct StageScreen: View {
     @Environment(StageStore.self) private var store
     @State private var performing = false
+    @State private var performPhase: PerformOverlay.Phase = .ready
     @State private var sheet: SetupSheet?
 
     var body: some View {
@@ -38,12 +43,14 @@ struct StageScreen: View {
                 .ignoresSafeArea()
 
             if performing {
-                PerformOverlay { performing = false }
+                PerformOverlay(initialPhase: performPhase) { performing = false; performPhase = .ready }
                     .transition(.opacity)
             } else {
                 SetupOverlay(sheet: $sheet, perform: { performing = true })
                     .transition(.opacity)
             }
+
+            CameraAccessNotice()
         }
         .animation(Tokens.Motion.curve(), value: performing)
         .sheet(item: $sheet, onDismiss: { store.selection = nil }) { sheet in
@@ -69,6 +76,8 @@ struct StageScreen: View {
         .renderSignal(.perform)
         .renderSignal(.cueEditor)
         .renderSignal(.cues)
+        .renderSignal(.performStarting)
+        .renderSignal(.performFinished)
         .task { openRequestedScreen() }
     }
 
@@ -76,6 +85,12 @@ struct StageScreen: View {
     private func openRequestedScreen() {
         switch LaunchScreen.requested {
         case .perform?:
+            performing = true
+        case .performStarting?:
+            performPhase = .starting
+            performing = true
+        case .performFinished?:
+            performPhase = .finished(URL.temporaryDirectory.appending(path: "Sample magic trick.mp4"))
             performing = true
         case .cueEditor?:
             // Let the stage attach its renderer first.

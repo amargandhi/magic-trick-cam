@@ -1,6 +1,7 @@
 //  PerformOverlay.swift
-//  Perform over the live stage: one step (prop the phone up), a 3-2-1 countdown, a screen recording with
-//  nothing on screen but a dot and the time, then share or save the video and go back to setup.
+//  Perform over the live stage: one step (prop the phone up), a 5-second countdown, a screen recording with
+//  nothing of ours on screen (the take is a screen recording, so anything drawn would be in the video), then
+//  share or save the video and go back to setup.
 
 import ReplayKit
 import SwiftUI
@@ -10,11 +11,18 @@ struct PerformOverlay: View {
 
     @Environment(StageStore.self) private var store
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var phase: Phase = .ready
+    @State private var phase: Phase
     @State private var run: Task<Void, Never>?
+
+    init(initialPhase: Phase = .ready, backToSetup: @escaping () -> Void) {
+        self.backToSetup = backToSetup
+        _phase = State(initialValue: initialPhase)
+    }
 
     enum Phase: Equatable {
         case ready
+        /// Start was pressed; ReplayKit may be asking for consent. Further taps on Start are ignored.
+        case starting
         case countdown(Int)
         /// `capturing` is false when performing without recording (refused, or the Simulator).
         case recording(since: Date, capturing: Bool)
@@ -30,6 +38,11 @@ struct PerformOverlay: View {
             switch phase {
             case .ready:
                 ready
+            case .starting:
+                ProgressView("Starting the recording")
+                    .font(Tokens.Typo.headline)
+                    .padding(Tokens.Space.md)
+                    .glassEffect(in: RoundedRectangle(cornerRadius: Tokens.Radius.glass))
             case .countdown(let n):
                 Text("\(n)")
                     .font(Tokens.Typo.dataLarge)
@@ -91,32 +104,35 @@ struct PerformOverlay: View {
         .padding(.vertical, Tokens.Space.xs)
     }
 
+    /// While a recording is being captured nothing is drawn: only an invisible full-screen tap target that
+    /// stops it. Without recording, nothing is captured, so a small indicator shows.
     private func recording(since: Date, capturing: Bool) -> some View {
         Color.clear
             .contentShape(Rectangle())
             .ignoresSafeArea()
             .onTapGesture { stop() }
             .overlay(alignment: .top) {
-                TimelineView(.periodic(from: since, by: 1)) { context in
-                    HStack(spacing: Tokens.Space.xs) {
-                        Circle()
-                            .fill(capturing ? Tokens.Palette.negative : Tokens.Palette.ink3)
-                            .frame(width: Layout.recordDot, height: Layout.recordDot)
-                        if !capturing { Text("Not recording").font(Tokens.Typo.caption) }
-                        Text(Duration.seconds(context.date.timeIntervalSince(since).rounded(.down))
-                            .formatted(.time(pattern: .minuteSecond)))
-                            .font(Tokens.Typo.dataSmall)
+                if !capturing {
+                    TimelineView(.periodic(from: since, by: 1)) { context in
+                        HStack(spacing: Tokens.Space.xs) {
+                            Circle()
+                                .fill(Tokens.Palette.ink3)
+                                .frame(width: Layout.recordDot, height: Layout.recordDot)
+                            Text("Not recording").font(Tokens.Typo.caption)
+                            Text(Duration.seconds(context.date.timeIntervalSince(since).rounded(.down))
+                                .formatted(.time(pattern: .minuteSecond)))
+                                .font(Tokens.Typo.dataSmall)
+                        }
+                        .padding(.horizontal, Tokens.Space.sm)
+                        .padding(.vertical, Tokens.Space.xxs)
+                        .glassEffect()
                     }
-                    .padding(.horizontal, Tokens.Space.sm)
-                    .padding(.vertical, Tokens.Space.xxs)
-                    .glassEffect()
+                    .padding(.top, Tokens.Space.xs)
+                    .allowsHitTesting(false)
                 }
-                .padding(.top, Tokens.Space.xs)
-                .allowsHitTesting(false)
             }
             .accessibilityElement()
-            .accessibilityLabel(capturing ? "Recording" : "Performing, not recording")
-            .accessibilityHint("Tap to stop")
+            .accessibilityLabel(capturing ? "Stop recording" : "Stop performing, not recording")
             .accessibilityAddTraits(.isButton)
             .accessibilityAction { stop() }
     }
@@ -124,7 +140,7 @@ struct PerformOverlay: View {
     @ViewBuilder
     private func finished(url: URL?) -> some View {
         if let url {
-            doneCard(title: "Your trick is recorded.", message: "Share it, or choose Save Video to keep it in Photos.") {
+            doneCard(title: "Your trick is recorded.", message: "Share it, or choose Save Video to keep it in Photos. The first \(Layout.countdownSeconds) seconds are the countdown, which you can trim in Photos.") {
                 ShareLink(item: url, preview: SharePreview("Magic trick", image: Image(systemName: "video"))) {
                     Label("Share or save", systemImage: "square.and.arrow.up")
                 }
@@ -204,6 +220,12 @@ struct PerformOverlay: View {
     /// Recording starts first (ReplayKit may ask for consent), then a 5-second countdown, then cues begin
     /// from the opening state.
     private func start(recording wantsRecording: Bool = true) {
+        switch phase {
+        case .ready, .finished, .notRecorded: break
+        default: return  // already starting, counting down, recording or saving
+        }
+        // Set before any await, so a second tap on Start is ignored.
+        phase = wantsRecording ? .starting : .countdown(Layout.countdownSeconds)
         run?.cancel()
         store.setMode(.perform)
         run = Task {
