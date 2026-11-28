@@ -145,7 +145,7 @@ final class SensorSession {
         switch gesture {
         case .raise: .directionUp
         case .turn: .directionDown
-        case .tap: .click
+        case .tap, .nod, .shake: .click   // head gestures never come from the Watch
         case .flick: .retry
         }
     }
