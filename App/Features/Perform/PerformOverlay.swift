@@ -147,11 +147,18 @@ struct PerformOverlay: View {
     }
 
     private var readyPanel: some View {
+        VStack(spacing: Tokens.Space.md) {
         VStack(alignment: .leading, spacing: Tokens.Space.sm) {
-            HStack(spacing: Tokens.Space.xs) {
-                cameraChoice(.back)
-                cameraChoice(.front)
+            Picker("Camera", selection: Binding(
+                get: { chosenCamera },
+                set: { performCamera = $0; cameraError = nil }
+            )) {
+                Label("Back camera", systemImage: StageCamera.back.symbol).tag(StageCamera.back)
+                Label("Front camera", systemImage: StageCamera.front.symbol).tag(StageCamera.front)
             }
+            .pickerStyle(.segmented)
+            .disabled(!store.supportsFrontCamera)
+            .sensoryFeedback(Tokens.Haptic.select, trigger: performCamera)
 
             Label(chosenCamera == .front
                   ? "Turn the phone round and prop it with the screen facing you. Keep it still, then press Start."
@@ -175,7 +182,11 @@ struct PerformOverlay: View {
                 .font(Tokens.Typo.body)
                 .foregroundStyle(Tokens.Palette.ink)
                 .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(Tokens.Space.md)
+        .cameraPanel(RoundedRectangle(cornerRadius: Tokens.Radius.glass))
 
+            // The red control sits where Perform was on the scene, outside the card.
             VStack(spacing: Tokens.Space.xxs) {
                 RecordButton(label: "Start recording",
                              hint: "Recording starts, then a \(Layout.countdownSeconds)-second countdown") { start() }
@@ -186,8 +197,6 @@ struct PerformOverlay: View {
             }
             .frame(maxWidth: .infinity)
         }
-        .padding(Tokens.Space.md)
-        .cameraPanel(RoundedRectangle(cornerRadius: Tokens.Radius.glass))
     }
 
     private func note(_ words: String, symbol: String) -> some View {
@@ -195,33 +204,6 @@ struct PerformOverlay: View {
             .font(Tokens.Typo.caption)
             .foregroundStyle(Tokens.Palette.ink)
             .fixedSize(horizontal: false, vertical: true)
-    }
-
-    /// Back camera or Front camera. Selected: accent label on the soft accent wash, with a ring.
-    private func cameraChoice(_ camera: StageCamera) -> some View {
-        let isOn = chosenCamera == camera
-        let isEnabled = camera == .back || store.supportsFrontCamera
-        return Button {
-            performCamera = camera
-            cameraError = nil
-        } label: {
-            Label("\(camera.title) camera", systemImage: camera.symbol)
-                .font(Tokens.Typo.subhead)
-                .fontWeight(isOn ? .semibold : .regular)
-                .foregroundStyle(isOn ? AnyShapeStyle(accent.on)
-                                 : AnyShapeStyle(isEnabled ? Tokens.Palette.ink : Tokens.Palette.ink3))
-                .frame(maxWidth: .infinity, minHeight: Tokens.Space.touch)
-                .background(isOn ? accent.fill : Color.clear, in: Capsule())
-                .overlay {
-                    Capsule().strokeBorder(isOn ? accent.fill : Tokens.Palette.line, lineWidth: Tokens.Stroke.selected)
-                }
-                .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-        .disabled(!isEnabled)
-        .sensoryFeedback(Tokens.Haptic.select, trigger: performCamera)
-        .accessibilityAddTraits(isOn ? .isSelected : [])
-        .accessibilityHint(isEnabled ? "" : CameraSwitchError.unsupported.message)
     }
 
     private func switchBackFailed(_ reason: String) -> some View {

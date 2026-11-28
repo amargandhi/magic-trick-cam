@@ -52,6 +52,7 @@ struct StageScreen: View {
             case .makeScene, .scene:
                 SetupOverlay(
                     step: stage == .makeScene ? .makeScene : .scene,
+                    isSheetOpen: flow != nil,
                     finishScene: { stage = .scene; flow = .add },
                     addMore: { flow = .add },
                     edit: { flow = .edit($0) },

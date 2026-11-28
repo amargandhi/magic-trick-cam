@@ -14,6 +14,8 @@ enum SetupStep: Equatable {
 
 struct SetupOverlay: View {
     let step: SetupStep
+    /// True while the add flow's sheet is up: the test control steps aside so nothing competes with it.
+    var isSheetOpen = false
     let finishScene: () -> Void
     let addMore: () -> Void
     let edit: (StageItem) -> Void
@@ -60,11 +62,20 @@ struct SetupOverlay: View {
             .padding(.horizontal, Tokens.Space.md)
             .cameraPanel(Capsule())
             Spacer(minLength: 0)
-            if step == .scene {
-                CameraIconButton(symbol: showsTests ? "hand.tap.fill" : "hand.tap",
-                                 label: showsTests ? "Hide test triggers" : "Show test triggers",
-                                 isOn: showsTests) { showsTests.toggle() }
-                    .accessibilityHint("On-screen stand-ins for the Watch and AirPods gestures")
+            if step == .scene, !isSheetOpen {
+                Button { showsTests.toggle() } label: {
+                    Label("Test", systemImage: showsTests ? "hand.tap.fill" : "hand.tap")
+                        .font(Tokens.Typo.subhead)
+                        .foregroundStyle(Tokens.Palette.ink)
+                        .padding(.horizontal, Tokens.Space.sm)
+                        .frame(minHeight: Tokens.Space.touch)
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .cameraPanel(Capsule())
+                .accessibilityLabel(showsTests ? "Hide test triggers" : "Show test triggers")
+                .accessibilityAddTraits(showsTests ? .isSelected : [])
+                .accessibilityHint("On-screen stand-ins for the Watch and AirPods gestures")
             }
         }
     }

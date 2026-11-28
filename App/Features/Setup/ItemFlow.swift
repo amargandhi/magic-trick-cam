@@ -95,7 +95,7 @@ private struct ItemFlowStep: View {
         if flow.isEditing, let item = store.item(flow.itemID) { return item.name }
         switch flow.step {
         case .what: return "Add to your scene"
-        case .place: return "Place \(flow.kind.title.lowercased())"
+        case .place: return "Aim at a floor or table"
         case .action: return "How it arrives"
         case .trigger: return "What switches it"
         }
@@ -202,6 +202,7 @@ private struct WhatStep: View {
                 .padding(.horizontal, Tokens.Space.md)
                 .padding(.vertical, Tokens.Space.xs)
                 .background(Tokens.Palette.sheet)
+                .overlay(alignment: .top) { Divider() }
         }
         .onAppear { kind = flow.kind; showsBackdrops = flow.kind.isBackdrop }
     }
@@ -267,7 +268,8 @@ private struct WhereStep: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Tokens.Space.sm) {
-            Label(store.canPlace ? "The dot is on a surface." : "Aim the dot at a floor or table.",
+            Label(store.canPlace ? "The dot is on a surface. Place it there, or move to choose another spot."
+                  : "Move the phone until the dot sits on a floor or table.",
                   systemImage: store.canPlace ? "checkmark.circle" : "viewfinder")
                 .font(Tokens.Typo.body)
                 .foregroundStyle(Tokens.Palette.ink)
@@ -331,6 +333,7 @@ private struct ActionStep: View {
                 .padding(.horizontal, Tokens.Space.md)
                 .padding(.vertical, Tokens.Space.xs)
                 .background(Tokens.Palette.sheet)
+                .overlay(alignment: .top) { Divider() }
             }
         } else {
             ItemGone()
@@ -350,19 +353,36 @@ private struct TriggerStep: View {
     let flow: ItemFlow
     let close: () -> Void
     @Environment(StageStore.self) private var store
+    @Environment(WatchLink.self) private var watch
+    @Environment(HeadLink.self) private var head
 
     var body: some View {
         if let item = store.item(flow.itemID) {
+            let watchLive = [.live, .demo].contains(watch.status(at: .now))
+            let headLive = head.status(at: .now) == .live
             let leaders = store.possibleLeaders(for: item.id)
             Form {
-                Section("Apple Watch") {
+                Section {
                     ForEach([WristGesture.raise, .turn, .tap]) { gesture in
                         gestureRow(gesture, item)
                     }
+                } header: {
+                    Text("Apple Watch")
+                } footer: {
+                    if !watchLive {
+                        Label("Your Watch isn't connected. You can still choose these, and rehearse with the test buttons.",
+                              systemImage: "applewatch.slash")
+                    }
                 }
-                Section("AirPods") {
+                Section {
                     ForEach([WristGesture.nod, .shake]) { gesture in
                         gestureRow(gesture, item)
+                    }
+                } header: {
+                    Text("AirPods")
+                } footer: {
+                    if !headLive {
+                        Label("Your AirPods aren't connected. Put them in to use head moves.", systemImage: "airpods")
                     }
                 }
                 Section {
@@ -421,6 +441,7 @@ private struct TriggerStep: View {
                     .padding(.horizontal, Tokens.Space.md)
                     .padding(.vertical, Tokens.Space.xs)
                     .background(Tokens.Palette.sheet)
+                .overlay(alignment: .top) { Divider() }
             }
         } else {
             ItemGone()
