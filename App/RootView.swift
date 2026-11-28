@@ -1,11 +1,30 @@
 //  RootView.swift
-//  The app's frame. NavigationSplitView shows one column when the window is narrow (iPhone, iPhone Duo
-//  closed) and two panes when it is wide (iPhone Duo open, iPad, large iPhones in landscape).
-//  The selection lives here, so folding or unfolding mid-flow keeps the person's place.
+//  The app opens straight on the stage (StageScreen). The older Home, onboarding and paywall screens stay
+//  reachable by their debug routes (`-screen home|onboarding|paywall|...`) through LegacyRootView.
 
 import SwiftUI
 
 struct RootView: View {
+    var body: some View {
+        if LegacyRootView.handles(LaunchScreen.requested) {
+            LegacyRootView()
+        } else {
+            StageScreen()
+        }
+    }
+}
+
+//  LegacyRootView: NavigationSplitView shows one column when the window is narrow (iPhone, iPhone Duo
+//  closed) and two panes when it is wide (iPhone Duo open, iPad, large iPhones in landscape).
+//  The selection lives here, so folding or unfolding mid-flow keeps the person's place.
+
+struct LegacyRootView: View {
+    /// Debug routes that still open the old screens.
+    static func handles(_ screen: LaunchScreen?) -> Bool {
+        guard let screen else { return false }
+        return [.onboarding, .home, .detail, .locked, .paywall, .success, .wrist, .gallery, .today].contains(screen)
+    }
+
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @AppStorage(StorageKey.onboardingCompleted) private var onboardingCompleted = false
     @State private var selection: SampleItem.ID?
@@ -59,6 +78,7 @@ struct RootView: View {
 
 #Preview {
     RootView()
+        .environment(StageStore())
         .environment(PurchaseService(adaptyKey: nil))
         .environment(WatchLink())
         .appRoot()
