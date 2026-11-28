@@ -1,13 +1,13 @@
 # Magic Trick Cam: spec
 
-A camera for one-person magic tricks. You place virtual objects and backdrops in your real room, choose which wrist gesture switches each one on or off, prop the phone up, press record and perform. An Apple Watch on your wrist is the remote: nobody watching the video sees you touch anything.
+A camera for one-person magic tricks. You place virtual objects and backdrops in your real room, choose which wrist gesture switches each one on or off, prop the phone up, press record and perform. An Apple Watch on your wrist is the remote, with AirPods as a backup (a nod or a shake): nobody watching the video sees you touch anything.
 
 ## The flow
 
 1. **Open.** The app opens straight on the camera. No tour.
 2. **Set the stage.** Aim the reticle at a surface, pick an object or a backdrop from the tray, press Place. Placed items show as ghosts so you can see where they are.
-3. **Set the cues.** Tap an item (in the room or in the Cues list). Choose what switches it: Raise wrist, Turn wrist, Tap Watch, or "with another item" (a link, with a delay). Choose whether it starts visible. Press Try it to rehearse.
-4. **Perform.** Press Perform. The controls go away, the ghosts go away, a 3-2-1 counts down and recording starts. Each gesture gives one tap on the wrist as it fires. Tap the screen (or Stop on the Watch) to finish, then save or share the video.
+3. **Set the cues.** Tap an item (in the room or in the Cues list). Choose what switches it: Raise wrist, Turn wrist or Tap Watch (Apple Watch), Nod head or Shake head (AirPods), or "with another item" (a link, with a delay). Choose whether it starts visible. Press Try it to rehearse.
+4. **Perform.** Press Perform, prop the phone up and press Start. Recording starts first (the system asks permission), then a 5-second countdown gives you time to step into frame. The controls and ghosts are gone. Each gesture gives one tap on the wrist as it fires. Tap the screen to finish, then save or share the video, or press Retake.
 
 ## Words
 
