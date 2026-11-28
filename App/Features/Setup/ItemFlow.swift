@@ -83,11 +83,11 @@ private struct ItemFlowStep: View {
                         Button("Back", systemImage: "chevron.backward") { back() }
                     }
                 }
-                ToolbarItem(placement: .topBarTrailing) {
-                    if flow.itemID == nil {
+                // Before anything is placed the flow can be cancelled; after that, the bottom button finishes it
+                // and a swipe down keeps the item as it is.
+                if flow.itemID == nil {
+                    ToolbarItem(placement: .topBarTrailing) {
                         Button("Cancel", systemImage: "xmark") { close() }
-                    } else {
-                        Button("Done") { close() }
                     }
                 }
             }
@@ -202,7 +202,8 @@ private struct WhatStep: View {
             Button(kind.isBackdrop ? "Add \(kind.title.lowercased())" : "Next: place it") { next() }
                 .primaryAction()
                 .padding(.horizontal, Tokens.Space.md)
-                .padding(.bottom, Tokens.Space.xs)
+                .padding(.vertical, Tokens.Space.xs)
+                .background(Tokens.Palette.sheet)
         }
         .onAppear { kind = flow.kind; showsBackdrops = flow.kind.isBackdrop }
     }
@@ -330,7 +331,8 @@ private struct ActionStep: View {
                 }
                 .primaryAction()
                 .padding(.horizontal, Tokens.Space.md)
-                .padding(.bottom, Tokens.Space.xs)
+                .padding(.vertical, Tokens.Space.xs)
+                .background(Tokens.Palette.sheet)
             }
         } else {
             ItemGone()
