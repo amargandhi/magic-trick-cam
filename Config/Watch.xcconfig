@@ -1,0 +1,6 @@
+// Settings for the MagicTrickCamWatch target. Bundle id, team and suffix come from App.xcconfig,
+// so the Watch app always sits under the iPhone app's id (Apple requires that).
+#include "App.xcconfig"
+
+PRODUCT_BUNDLE_IDENTIFIER = $(APP_BUNDLE_ID).watchkitapp
+INFOPLIST_KEY_WKCompanionAppBundleIdentifier = $(APP_BUNDLE_ID)

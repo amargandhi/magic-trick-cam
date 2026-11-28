@@ -1,0 +1,15 @@
+{
+  "originHash" : "1bd6ac241862975235a7643b803812ad86f9e0ae036d6ae8c37f482a802c47ea",
+  "pins" : [
+    {
+      "identity" : "adaptysdk-ios",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/adaptyteam/AdaptySDK-iOS",
+      "state" : {
+        "revision" : "862d4f76cb45fedb3b9d1b54b2ea117cddb82f65",
+        "version" : "4.5.0"
+      }
+    }
+  ],
+  "version" : 3
+}

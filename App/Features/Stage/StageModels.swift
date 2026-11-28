@@ -1,0 +1,293 @@
+//  StageModels.swift
+//  The contract between the three parts of the app:
+//    - the AR stage (draws items in the room)        implements `StageRendering`
+//    - the setup and perform screens (edit the cues)  read and write `StageStore`
+//    - the Watch link (wrist gestures)                calls `StageStore.handle(_:)`
+//  Change this file only by agreement: every part compiles against it.
+
+import Foundation
+import Observation
+
+// MARK: What can be placed
+
+/// Everything in the tray. Objects sit on a surface; backdrops are large upright panels behind the performer.
+nonisolated enum ItemKind: String, Codable, Sendable, CaseIterable, Identifiable {
+    case topHat, crystalBall, playingCard, giftBox, balloon, tadaSign
+    case curtain, starfield, spotlight, studio
+
+    var id: String { rawValue }
+
+    var isBackdrop: Bool {
+        switch self {
+        case .curtain, .starfield, .spotlight, .studio: true
+        default: false
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .topHat: "Top hat"
+        case .crystalBall: "Crystal ball"
+        case .playingCard: "Playing card"
+        case .giftBox: "Gift box"
+        case .balloon: "Balloon"
+        case .tadaSign: "Ta-da sign"
+        case .curtain: "Stage curtain"
+        case .starfield: "Night sky"
+        case .spotlight: "Spotlight"
+        case .studio: "Studio wall"
+        }
+    }
+
+    /// SF Symbol for the tray and lists.
+    var symbol: String {
+        switch self {
+        case .topHat: "hat.cap"
+        case .crystalBall: "circle.circle"
+        case .playingCard: "suit.spade"
+        case .giftBox: "gift"
+        case .balloon: "balloon"
+        case .tadaSign: "textformat"
+        case .curtain: "theatermasks"
+        case .starfield: "sparkles"
+        case .spotlight: "light.cylindrical.ceiling"
+        case .studio: "rectangle.portrait"
+        }
+    }
+
+    static var objects: [ItemKind] { allCases.filter { !$0.isBackdrop } }
+    static var backdrops: [ItemKind] { allCases.filter(\.isBackdrop) }
+}
+
+/// How an item arrives. Only `appear` works today; the others are listed so the editor can show what is next.
+nonisolated enum Effect: String, Codable, Sendable, CaseIterable, Identifiable {
+    case appear, flyIn, followMe
+
+    var id: String { rawValue }
+    var isAvailable: Bool { self == .appear }
+
+    var title: String {
+        switch self {
+        case .appear: "Appear"
+        case .flyIn: "Fly in"
+        case .followMe: "Follow me"
+        }
+    }
+}
+
+/// What turns an item on and off.
+nonisolated enum Start: Codable, Sendable, Hashable {
+    /// A wrist gesture from the Watch. Each time it happens the item switches: hidden to shown, shown to hidden.
+    case gesture(WristGesture)
+    /// Linked to another item: it does whatever that item does, `delay` seconds later.
+    case follows(UUID, delay: Double)
+}
+
+nonisolated struct StageItem: Identifiable, Codable, Sendable, Equatable {
+    let id: UUID
+    var kind: ItemKind
+    var name: String
+    var start: Start
+    var effect: Effect = .appear
+    /// Shown from the first frame of a performance (so the first gesture makes it vanish).
+    var startsVisible = false
+}
+
+// MARK: Cue engine
+
+nonisolated struct CueChange: Equatable, Sendable {
+    var itemID: UUID
+    var visible: Bool
+    /// Seconds after the gesture.
+    var delay: Double
+}
+
+/// Pure rules, no state: given a gesture, which items change, to what, and when.
+nonisolated enum CueEngine {
+    /// Every item started by `gesture` switches state, and each linked item copies its leader after its delay.
+    /// Links may chain (A leads B leads C); a loop is followed once and then stops.
+    static func changes(for gesture: WristGesture, items: [StageItem], visible: Set<UUID>) -> [CueChange] {
+        var out: [CueChange] = []
+        var seen: Set<UUID> = []
+        for leader in items where leader.start == .gesture(gesture) {
+            collect(leader.id, !visible.contains(leader.id), 0, items, &seen, &out)
+        }
+        return out
+    }
+
+    private static func collect(
+        _ id: UUID, _ target: Bool, _ delay: Double,
+        _ items: [StageItem], _ seen: inout Set<UUID>, _ out: inout [CueChange]
+    ) {
+        guard seen.insert(id).inserted else { return }
+        out.append(CueChange(itemID: id, visible: target, delay: delay))
+        for follower in items {
+            if case let .follows(leaderID, extra) = follower.start, leaderID == id {
+                collect(follower.id, target, delay + max(0, extra), items, &seen, &out)
+            }
+        }
+    }
+}
+
+// MARK: Store
+
+nonisolated enum StageMode: Sendable, Equatable {
+    /// Placing and editing: hidden items show as ghosts so you can see where they are.
+    case setup
+    /// Recording: only shown items are drawn, and nothing else is on screen.
+    case perform
+}
+
+/// The AR stage. One instance lives for the whole app run, under both the setup and the perform screens,
+/// because closing the AR session loses every placed item.
+protocol StageRendering: AnyObject {
+    /// Put the item where the reticle is. Returns false when the reticle is not on a surface.
+    func place(_ item: StageItem) -> Bool
+    func remove(_ id: UUID)
+    /// Show or hide with the item's effect. `animated: false` is used when a performance resets.
+    func setVisible(_ visible: Bool, for item: StageItem, animated: Bool)
+    func setMode(_ mode: StageMode)
+    /// Highlight the selected item (nil clears it).
+    func setSelection(_ id: UUID?)
+}
+
+nonisolated struct GestureStamp: Equatable, Sendable {
+    var gesture: WristGesture
+    var date: Date
+}
+
+@Observable
+final class StageStore {
+    private(set) var items: [StageItem] = []
+    private(set) var visible: Set<UUID> = []
+    private(set) var mode: StageMode = .setup
+    /// The last gesture handled, for the "it worked" readout in setup.
+    private(set) var lastGesture: GestureStamp?
+    /// The renderer sets this: true while the reticle rests on a surface.
+    var canPlace = false
+    /// The item being edited. The renderer sets it when the person taps an item in the room.
+    var selection: UUID? {
+        didSet { if selection != oldValue { renderer?.setSelection(selection) } }
+    }
+
+    @ObservationIgnored private weak var renderer: (any StageRendering)?
+    @ObservationIgnored private var generation = 0
+
+    func attach(_ renderer: any StageRendering) {
+        self.renderer = renderer
+        renderer.setMode(mode)
+    }
+
+    func item(_ id: UUID?) -> StageItem? {
+        guard let id else { return nil }
+        return items.first { $0.id == id }
+    }
+
+    func isVisible(_ id: UUID) -> Bool { visible.contains(id) }
+
+    // MARK: Editing
+
+    /// Places a new item at the reticle. Returns nil when there is no surface under it.
+    @discardableResult
+    func add(_ kind: ItemKind) -> StageItem? {
+        let count = items.filter { $0.kind == kind }.count
+        let item = StageItem(
+            id: UUID(),
+            kind: kind,
+            name: count == 0 ? kind.title : "\(kind.title) \(count + 1)",
+            start: .gesture(nextFreeGesture())
+        )
+        guard let renderer, renderer.place(item) else { return nil }
+        items.append(item)
+        renderer.setVisible(false, for: item, animated: false)
+        selection = item.id
+        return item
+    }
+
+    func update(_ item: StageItem) {
+        guard let index = items.firstIndex(where: { $0.id == item.id }) else { return }
+        var item = item
+        // An item cannot follow itself.
+        if case let .follows(leader, _) = item.start, leader == item.id { item.start = items[index].start }
+        items[index] = item
+    }
+
+    func remove(_ id: UUID) {
+        guard let index = items.firstIndex(where: { $0.id == id }) else { return }
+        items.remove(at: index)
+        visible.remove(id)
+        // Anything that followed it goes back to its own trigger.
+        for i in items.indices {
+            if case let .follows(leader, _) = items[i].start, leader == id { items[i].start = .gesture(.tap) }
+        }
+        if selection == id { selection = nil }
+        renderer?.remove(id)
+    }
+
+    /// Items that `id` could follow: everything except itself and anything already following it.
+    func possibleLeaders(for id: UUID) -> [StageItem] {
+        items.filter { candidate in
+            guard candidate.id != id else { return false }
+            if case let .follows(leader, _) = candidate.start, leader == id { return false }
+            return true
+        }
+    }
+
+    private func nextFreeGesture() -> WristGesture {
+        let used = Set(items.compactMap { item -> WristGesture? in
+            if case let .gesture(gesture) = item.start { gesture } else { nil }
+        })
+        return [.raise, .turn, .tap].first { !used.contains($0) } ?? .raise
+    }
+
+    // MARK: Running
+
+    /// A wrist gesture arrived (or the person pressed a "Try it" button). Works in both modes, so cues can be
+    /// rehearsed during setup.
+    func handle(_ gesture: WristGesture) {
+        lastGesture = GestureStamp(gesture: gesture, date: .now)
+        let changes = CueEngine.changes(for: gesture, items: items, visible: visible)
+        let run = generation
+        for change in changes {
+            if change.delay <= 0 {
+                apply(change)
+            } else {
+                Task { [weak self] in
+                    try? await Task.sleep(for: .seconds(change.delay))
+                    guard let self, self.generation == run else { return }
+                    self.apply(change)
+                }
+            }
+        }
+    }
+
+    /// Switch one item directly (the editor's "Try it").
+    func toggle(_ id: UUID) {
+        guard let item = item(id) else { return }
+        apply(CueChange(itemID: id, visible: !visible.contains(id), delay: 0))
+        _ = item
+    }
+
+    func setMode(_ newMode: StageMode) {
+        mode = newMode
+        generation += 1
+        if newMode == .perform { selection = nil }
+        renderer?.setMode(newMode)
+        resetVisibility()
+    }
+
+    /// Back to the opening state: only the items marked "starts visible" are shown.
+    func resetVisibility() {
+        generation += 1
+        visible = Set(items.filter(\.startsVisible).map(\.id))
+        for item in items {
+            renderer?.setVisible(visible.contains(item.id), for: item, animated: false)
+        }
+    }
+
+    private func apply(_ change: CueChange) {
+        guard let item = item(change.itemID) else { return }
+        if change.visible { visible.insert(item.id) } else { visible.remove(item.id) }
+        renderer?.setVisible(change.visible, for: item, animated: true)
+    }
+}

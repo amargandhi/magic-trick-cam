@@ -1,0 +1,17 @@
+// Settings for the MagicTrickCam app target.
+// Per-machine values (Adapty key, signing team) live in Secrets.xcconfig, which git ignores.
+// Copy Secrets.example.xcconfig to Secrets.xcconfig to set them. The app builds without it.
+
+// Change the bundle id here, in one place. BUNDLE_SUFFIX (empty by default) gives a parallel copy of
+// this folder its own app on the shared simulator: set it in Secrets.xcconfig, or export it for the scripts.
+BUNDLE_SUFFIX =
+APP_BUNDLE_ID = dev.magictrickcam.app$(BUNDLE_SUFFIX)
+PRODUCT_BUNDLE_IDENTIFIER = $(APP_BUNDLE_ID)
+
+// Empty means: no Adapty, use the local StoreKit paywall.
+ADAPTY_PUBLIC_KEY =
+
+// Empty is fine for the simulator. Set your team in Secrets.xcconfig to run on an iPhone.
+DEVELOPMENT_TEAM =
+
+#include? "Secrets.xcconfig"

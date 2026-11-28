@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>NSCameraUsageDescription</key>
+	<string>The camera shows your room so you can place objects in it and record the trick.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>The microphone records your voice with the video.</string>
+	<key>NSMotionUsageDescription</key>
+	<string>Motion keeps placed objects fixed in the room.</string>
+	<key>AdaptyPublicKey</key>
+	<string>$(ADAPTY_PUBLIC_KEY)</string>
+	<key>UIApplicationSceneManifest</key>
+	<dict>
+		<key>UIApplicationSupportsMultipleScenes</key>
+		<true/>
+	</dict>
+</dict>
+</plist>

@@ -1,0 +1,78 @@
+# Magic Trick Cam: spec
+
+A camera for one-person magic tricks. You place virtual objects and backdrops in your real room, choose which wrist gesture switches each one on or off, prop the phone up, press record and perform. An Apple Watch on your wrist is the remote: nobody watching the video sees you touch anything.
+
+## The flow
+
+1. **Open.** The app opens straight on the camera. No tour.
+2. **Set the stage.** Aim the reticle at a surface, pick an object or a backdrop from the tray, press Place. Placed items show as ghosts so you can see where they are.
+3. **Set the cues.** Tap an item (in the room or in the Cues list). Choose what switches it: Raise wrist, Turn wrist, Tap Watch, or "with another item" (a link, with a delay). Choose whether it starts visible. Press Try it to rehearse.
+4. **Perform.** Press Perform. The controls go away, the ghosts go away, a 3-2-1 counts down and recording starts. Each gesture gives one tap on the wrist as it fires. Tap the screen (or Stop on the Watch) to finish, then save or share the video.
+
+## Words
+
+| Word | Meaning |
+|---|---|
+| Item | One placed object or backdrop |
+| Trigger | A wrist gesture from the Watch: Raise wrist, Turn wrist, Tap Watch |
+| Cue | An item's rule: which trigger switches it, or which item it follows |
+| Link | "Follows another item, N seconds later" |
+| Ghost | A hidden item drawn faintly during setup |
+
+## Cue rules (version 1)
+
+- A trigger **switches** every item set to it: hidden becomes shown, shown becomes hidden.
+- A linked item copies its leader after its delay. Links can chain. A loop stops after one pass.
+- Gestures work during setup too, so cues can be rehearsed with ghosts on.
+- A performance starts with only the "starts visible" items shown.
+- The rules are pure code in `CueEngine` (`App/Features/Stage/StageModels.swift`) with unit tests.
+
+## Triggers
+
+Both motion triggers are worked out on the Watch from Core Motion at 50 Hz, and sent to the iPhone the moment they happen.
+
+| Trigger | Fires when | Re-arms when |
+|---|---|---|
+| Raise wrist | The hand rises from below the elbow to at least 25° above level | The hand drops below 10° under level |
+| Turn wrist | The forearm rolls about 90° (75° or more within 0.6 s) | 0.8 s later |
+| Tap Watch | The button on the Watch, or the double-tap hand gesture | At once |
+
+Thresholds are constants in one place and the Watch shows the live angles, so they can be tuned on the wrist.
+
+## What can be placed
+
+- **Objects:** top hat, crystal ball, playing card, gift box, balloon, "Ta-da" sign. All are built in code (no downloaded models).
+- **Backdrops:** stage curtain, night sky, spotlight, studio wall. A backdrop is a large upright panel placed behind the performer. People occlusion keeps the performer in front of it.
+
+## Effects
+
+| Effect | State |
+|---|---|
+| Appear (pop in, pop out) | Version 1 |
+| Fly in | Next |
+| Follow me (item tracks the performer) | Next |
+
+## Architecture
+
+```
+Watch (Core Motion, workout session keeps it awake)
+   │  gesture, sent at once over WatchConnectivity
+   ▼
+WatchLink (iPhone) ──► StageStore.handle(gesture) ──► CueEngine ──► StageRendering (ARKit + RealityKit)
+                              ▲
+        Setup and perform screens read and edit the store
+```
+
+| Part | Files | Owner branch |
+|---|---|---|
+| Contract: models, cue engine, store | `App/Features/Stage/StageModels.swift`, `Shared/SensorFrame.swift` (gesture names) | main |
+| AR stage: session, reticle, placing, objects, backdrops, ghosts, appear effect, simulator stand-in | `App/Features/Stage/AR/` | `stage` |
+| Watch triggers: gesture detection, sending, Watch screen, iPhone receiver | `Watch/`, `Shared/`, `App/Services/Watch/` | `watch` |
+| Screens: tray, cue editor, cues list, perform, record, root flow, engine tests | `App/Features/Setup/`, `App/Features/Perform/`, `App/RootView.swift`, `App/MagicTrickCamApp.swift`, `Tests/` | `screens` |
+
+## Limits, stated plainly
+
+- ARKit does not run in the Simulator. There the stage is a labelled stand-in so the screens can be built and checked; the real thing needs an iPhone, and LiDAR (Pro models) for instant placing and for real objects passing in front of virtual ones.
+- Placed items last for one session. Closing the app clears the stage.
+- The video is a screen recording (ReplayKit). There is no live streaming.
+- Nothing here has run on a real iPhone or Watch yet. Gesture thresholds and Watch-to-phone delay are untested.

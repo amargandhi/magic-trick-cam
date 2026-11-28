@@ -1,0 +1,17 @@
+# Build output
+.build/
+DerivedData/
+build/
+*.xcresult
+
+# Screenshots from scripts/shot.sh
+.shots/
+
+# Per-user Xcode state
+xcuserdata/
+*.xcuserstate
+
+# Secrets: copy Config/Secrets.example.xcconfig to this name
+Config/Secrets.xcconfig
+
+.DS_Store
