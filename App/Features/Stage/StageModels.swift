@@ -115,6 +115,28 @@ nonisolated enum CueEngine {
         return out
     }
 
+    /// Switching one item directly (the editor's "Try it"): the item and everything linked to it.
+    static func changes(toggling id: UUID, items: [StageItem], visible: Set<UUID>) -> [CueChange] {
+        var out: [CueChange] = []
+        var seen: Set<UUID> = []
+        collect(id, !visible.contains(id), 0, items, &seen, &out)
+        return out
+    }
+
+    /// True when `id` follows `leader`, directly or through a chain of links.
+    static func follows(_ id: UUID, _ leader: UUID, in items: [StageItem]) -> Bool {
+        var current = id
+        var steps = 0
+        while steps <= items.count {
+            guard let item = items.first(where: { $0.id == current }),
+                  case let .follows(next, _) = item.start else { return false }
+            if next == leader { return true }
+            current = next
+            steps += 1
+        }
+        return false
+    }
+
     private static func collect(
         _ id: UUID, _ target: Bool, _ delay: Double,
         _ items: [StageItem], _ seen: inout Set<UUID>, _ out: inout [CueChange]
@@ -170,7 +192,8 @@ final class StageStore {
         didSet { if selection != oldValue { renderer?.setSelection(selection) } }
     }
 
-    @ObservationIgnored private weak var renderer: (any StageRendering)?
+    // Held strongly on purpose: the stage must outlive every screen change, or the placed items are lost.
+    @ObservationIgnored private var renderer: (any StageRendering)?
     @ObservationIgnored private var generation = 0
 
     func attach(_ renderer: any StageRendering) {
@@ -207,13 +230,18 @@ final class StageStore {
     func update(_ item: StageItem) {
         guard let index = items.firstIndex(where: { $0.id == item.id }) else { return }
         var item = item
-        // An item cannot follow itself.
-        if case let .follows(leader, _) = item.start, leader == item.id { item.start = items[index].start }
+        // An item cannot follow itself, or anything that already follows it (that loop would have no trigger).
+        if case let .follows(leader, _) = item.start,
+           leader == item.id || CueEngine.follows(leader, item.id, in: items) {
+            item.start = items[index].start
+        }
+        if item.start != items[index].start { generation += 1 }   // drop delayed changes from the old rule
         items[index] = item
     }
 
     func remove(_ id: UUID) {
         guard let index = items.firstIndex(where: { $0.id == id }) else { return }
+        generation += 1
         items.remove(at: index)
         visible.remove(id)
         // Anything that followed it goes back to its own trigger.
@@ -224,13 +252,9 @@ final class StageStore {
         renderer?.remove(id)
     }
 
-    /// Items that `id` could follow: everything except itself and anything already following it.
+    /// Items that `id` could follow: everything except itself and anything that follows it, directly or in a chain.
     func possibleLeaders(for id: UUID) -> [StageItem] {
-        items.filter { candidate in
-            guard candidate.id != id else { return false }
-            if case let .follows(leader, _) = candidate.start, leader == id { return false }
-            return true
-        }
+        items.filter { $0.id != id && !CueEngine.follows($0.id, id, in: items) }
     }
 
     private func nextFreeGesture() -> WristGesture {
@@ -246,26 +270,27 @@ final class StageStore {
     /// rehearsed during setup.
     func handle(_ gesture: WristGesture) {
         lastGesture = GestureStamp(gesture: gesture, date: .now)
-        let changes = CueEngine.changes(for: gesture, items: items, visible: visible)
+        run(CueEngine.changes(for: gesture, items: items, visible: visible))
+    }
+
+    /// Switch one item directly (the editor's "Try it"). Linked items follow, exactly as in a performance.
+    func toggle(_ id: UUID) {
+        run(CueEngine.changes(toggling: id, items: items, visible: visible))
+    }
+
+    private func run(_ changes: [CueChange]) {
         let run = generation
         for change in changes {
             if change.delay <= 0 {
                 apply(change)
             } else {
                 Task { [weak self] in
-                    try? await Task.sleep(for: .seconds(change.delay))
-                    guard let self, self.generation == run else { return }
+                    guard (try? await Task.sleep(for: .seconds(change.delay))) != nil,
+                          let self, self.generation == run else { return }
                     self.apply(change)
                 }
             }
         }
-    }
-
-    /// Switch one item directly (the editor's "Try it").
-    func toggle(_ id: UUID) {
-        guard let item = item(id) else { return }
-        apply(CueChange(itemID: id, visible: !visible.contains(id), delay: 0))
-        _ = item
     }
 
     func setMode(_ newMode: StageMode) {
