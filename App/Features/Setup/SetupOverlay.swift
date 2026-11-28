@@ -58,7 +58,7 @@ struct SetupOverlay: View {
                 AirPodsIndicator()
             }
             .padding(.horizontal, Tokens.Space.md)
-            .glassEffect(in: Capsule())
+            .cameraPanel(Capsule())
             Spacer(minLength: 0)
             if step == .scene {
                 CameraIconButton(symbol: showsTests ? "hand.tap.fill" : "hand.tap",
@@ -131,7 +131,7 @@ private struct MakeScenePanel: View {
             }
         }
         .padding(Tokens.Space.md)
-        .glassEffect(in: RoundedRectangle(cornerRadius: Tokens.Radius.glass))
+        .cameraPanel(RoundedRectangle(cornerRadius: Tokens.Radius.glass))
         .animation(Tokens.Motion.curve(), value: store.scan)
         .animation(Tokens.Motion.curve(), value: patienceOver)
         .sensoryFeedback(Tokens.Haptic.success, trigger: store.scan == .ready)
@@ -185,7 +185,7 @@ private struct ScenePanel: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(Tokens.Space.md)
-                    .glassEffect(in: RoundedRectangle(cornerRadius: Tokens.Radius.glass))
+                    .cameraPanel(RoundedRectangle(cornerRadius: Tokens.Radius.glass))
             } else {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: Tokens.Space.xs) {
@@ -207,7 +207,7 @@ private struct ScenePanel: View {
                         .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
-                .glassEffect(in: Capsule())
+                .cameraPanel(Capsule())
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityHint("Adds an object or a background to your scene")
 
@@ -256,7 +256,7 @@ private struct ItemChip: View {
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
-        .glassEffect(in: Capsule())
+        .cameraPanel(Capsule())
         .accessibilityLabel("\(item.name), \(CueWords.rule(for: item, in: store))")
         .accessibilityHint("Edits its action and trigger")
     }
@@ -276,7 +276,7 @@ struct WatchStatusChip: View {
                 .foregroundStyle(.primary)
                 .padding(.horizontal, Tokens.Space.sm)
                 .frame(minHeight: Tokens.Space.touch)
-                .glassEffect()
+                .cameraPanel(Capsule())
                 .accessibilityElement(children: .combine)
                 .accessibilityLabel("Watch: \(Self.text(status))")
         }
@@ -320,7 +320,7 @@ private struct GestureReadout: View {
                     .foregroundStyle(Tokens.Palette.ink)
                     .padding(.horizontal, Tokens.Space.sm)
                     .padding(.vertical, Tokens.Space.xs)
-                    .glassEffect()
+                    .cameraPanel(Capsule())
                     .transition(.opacity)
                     .accessibilityAddTraits(.updatesFrequently)
             }
@@ -373,7 +373,7 @@ private struct TestTriggers: View {
             .padding(.vertical, Tokens.Space.xxs)
         }
         .scrollIndicators(.hidden)
-        .glassEffect(in: RoundedRectangle(cornerRadius: Tokens.Radius.glass))
+        .cameraPanel(RoundedRectangle(cornerRadius: Tokens.Radius.glass))
         .transition(.opacity)
     }
 

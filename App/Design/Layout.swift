@@ -41,6 +41,8 @@ nonisolated enum Layout {
     static let statusDot: CGFloat = 6
     /// The add flow's sheet height on the Where step: short, so the reticle and the room stay in view.
     static let placeDetent = PresentationDetent.height(220)
+    /// How dark the scrim under camera panels is (0 to 1), so text reads over any camera image.
+    static let chromeScrim: Double = 0.55
     /// One bar of the add flow's step indicator.
     static let stepBar: CGFloat = 4
     /// Seconds of scanning before "Continue anyway" appears, so nobody is stuck on Make scene.

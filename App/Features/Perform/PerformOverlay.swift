@@ -57,7 +57,7 @@ struct PerformOverlay: View {
                 Text("\(n)")
                     .font(Tokens.Typo.dataLarge)
                     .frame(width: Layout.countdownDisc, height: Layout.countdownDisc)
-                    .glassEffect(in: Circle())
+                    .cameraPanel(Circle())
                     .contentTransition(.numericText(countsDown: true))
                     .accessibilityLabel("Recording in \(n)")
             case .recording(let since, let capturing):
@@ -65,7 +65,7 @@ struct PerformOverlay: View {
             case .stopping:
                 ProgressView("Saving the video")
                     .padding(Tokens.Space.md)
-                    .glassEffect(in: RoundedRectangle(cornerRadius: Tokens.Radius.glass))
+                    .cameraPanel(RoundedRectangle(cornerRadius: Tokens.Radius.glass))
             case .finished(let url):
                 finished(url: url)
             case .notRecorded(let reason):
@@ -97,7 +97,7 @@ struct PerformOverlay: View {
             }
             .frame(maxWidth: .infinity, minHeight: Tokens.Space.touch)
             .padding(Tokens.Space.sm)
-            .glassEffect(in: RoundedRectangle(cornerRadius: Tokens.Radius.glass))
+            .cameraPanel(RoundedRectangle(cornerRadius: Tokens.Radius.glass))
             .accessibilityElement(children: .combine)
         }
         .frame(maxWidth: Layout.trayMaxWidth)
@@ -140,7 +140,7 @@ struct PerformOverlay: View {
                 AirPodsIndicator()
             }
             .padding(.horizontal, Tokens.Space.md)
-            .glassEffect(in: Capsule())
+            .cameraPanel(Capsule())
             Spacer(minLength: 0)
             CameraIconButton(symbol: "xmark", label: "Back to the scene") { leave() }
         }
@@ -187,7 +187,7 @@ struct PerformOverlay: View {
             .frame(maxWidth: .infinity)
         }
         .padding(Tokens.Space.md)
-        .glassEffect(in: RoundedRectangle(cornerRadius: Tokens.Radius.glass))
+        .cameraPanel(RoundedRectangle(cornerRadius: Tokens.Radius.glass))
     }
 
     private func note(_ words: String, symbol: String) -> some View {
@@ -262,7 +262,7 @@ struct PerformOverlay: View {
                         }
                         .padding(.horizontal, Tokens.Space.sm)
                         .padding(.vertical, Tokens.Space.xxs)
-                        .glassEffect()
+                        .cameraPanel(Capsule())
                     }
                     .padding(.top, Tokens.Space.xs)
                     .allowsHitTesting(false)
@@ -335,7 +335,7 @@ struct PerformOverlay: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(Tokens.Space.md)
-            .glassEffect(in: RoundedRectangle(cornerRadius: Tokens.Radius.glass))
+            .cameraPanel(RoundedRectangle(cornerRadius: Tokens.Radius.glass))
             action()
             if showsBack {
                 Button { leave() } label: {

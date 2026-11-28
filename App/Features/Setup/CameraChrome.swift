@@ -47,7 +47,7 @@ struct CameraIconButton: View {
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
-        .glassEffect(in: Circle())
+        .cameraPanel(Circle())
         .accessibilityLabel(label)
         .accessibilityAddTraits(isOn ? .isSelected : [])
     }
@@ -149,6 +149,13 @@ extension StageCamera {
 }
 
 extension View {
+    /// A control panel over the camera: a dark scrim under Liquid Glass, so white text stays readable over a
+    /// bright room or a light virtual background.
+    func cameraPanel<S: Shape>(_ shape: S) -> some View {
+        background(Tokens.Palette.paper.opacity(Layout.chromeScrim), in: shape)
+            .glassEffect(in: shape)
+    }
+
     /// Camera chrome stays dark over the stage in light and dark mode, like a pro camera app, so it reads
     /// over any room or virtual background. Sheets keep following the system.
     func cameraChrome() -> some View {
