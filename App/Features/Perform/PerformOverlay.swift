@@ -168,21 +168,21 @@ struct PerformOverlay: View {
             switchPanel(cameraTarget)
         } else {
             VStack(spacing: Tokens.Space.lg) {
-                VStack(alignment: .leading, spacing: Tokens.Space.sm) {
-                    VStack(alignment: .leading, spacing: Tokens.Space.xxs) {
-                        Text(store.camera == .front ? "Front camera. Prop the phone up, screen facing your stage."
-                             : "Back camera. Prop the phone up, facing your stage.")
-                            .font(Tokens.Typo.headline)
-                            .foregroundStyle(Tokens.Palette.ink)
-                        Text("\(Layout.countdownSeconds)-second countdown, then perform. Tap the screen to stop.")
-                            .font(Tokens.Typo.subhead)
-                            .foregroundStyle(Tokens.Palette.ink2)
-                    }
-                    .fixedSize(horizontal: false, vertical: true)
+                VStack(alignment: .leading, spacing: Tokens.Space.xs) {
+                    Text(store.camera == .front ? "Prop the phone up, screen facing your stage."
+                         : "Prop the phone up, back camera facing your stage.")
+                        .font(Tokens.Typo.subhead)
+                        .fontWeight(.semibold)
+                        .foregroundStyle(Tokens.Palette.ink)
+                    Text("\(Layout.countdownSeconds)-second countdown. Tap the screen to stop.")
+                        .font(Tokens.Typo.caption)
+                        .foregroundStyle(Tokens.Palette.ink2)
                     notes
                 }
+                .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(Tokens.Space.lg)
+                .padding(.horizontal, Tokens.Space.md)
+                .padding(.vertical, Tokens.Space.sm)
                 .cameraPanel(RoundedRectangle(cornerRadius: Tokens.Radius.glass))
 
                 shutterRow(leading: {
@@ -241,6 +241,8 @@ struct PerformOverlay: View {
                     .font(Tokens.Typo.caption)
                     .fontWeight(.semibold)
                     .foregroundStyle(Tokens.Palette.ink)
+                    // A soft dark halo, for legibility over a bright room (not decoration).
+                    .shadow(color: Tokens.Palette.paper, radius: Tokens.Space.xxs)
                     .fixedSize()
                     .accessibilityHidden(true)
             }
@@ -326,7 +328,6 @@ struct PerformOverlay: View {
                         .frame(maxWidth: .infinity)
                 }
                 .primaryAction()
-                .environment(\.colorScheme, systemScheme)
                 betweenTakes
             }
             .sensoryFeedback(Tokens.Haptic.success, trigger: url)
@@ -373,7 +374,6 @@ struct PerformOverlay: View {
         doneCard(title: "Can't record", message: reason) {
             Button("Try again", systemImage: "arrow.clockwise") { start() }
                 .primaryAction()
-                .environment(\.colorScheme, systemScheme)
             HStack(spacing: Tokens.Space.sm) {
                 SecondaryCapsule(title: "Without recording", symbol: "play", fills: true) { start(recording: false) }
                 SecondaryCapsule(title: "Done", symbol: "checkmark", fills: true) { leave() }
