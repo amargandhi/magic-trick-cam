@@ -26,6 +26,8 @@ final class WatchLink {
     private(set) var isPaired = false
     private(set) var isAppInstalled = false
     private(set) var isDemo = false
+    /// Called once for each gesture the Watch reports (never for demo data). The app points this at the stage.
+    @ObservationIgnored var onGesture: ((WristGesture) -> Void)?
 
     private let receiver = WatchReceiver()
     private var demoTask: Task<Void, Never>?
@@ -72,6 +74,7 @@ final class WatchLink {
         history.append(frame)
         if history.count > historyLimit { history.removeFirst(history.count - historyLimit) }
         if frame.gesture == .flick { flickCount += 1 }
+        if let gesture = frame.gesture, !fromDemo { onGesture?(gesture) }
     }
 
     /// A resting heart rate that drifts and climbs with bursts of movement, and a flick every few seconds.
