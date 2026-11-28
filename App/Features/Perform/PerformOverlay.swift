@@ -172,16 +172,16 @@ struct PerformOverlay: View {
             }
 
             Text("A \(Layout.countdownSeconds)-second countdown, then perform. Tap the screen to stop.")
-                .font(Tokens.Typo.caption)
-                .foregroundStyle(Tokens.Palette.ink2)
+                .font(Tokens.Typo.body)
+                .foregroundStyle(Tokens.Palette.ink)
                 .fixedSize(horizontal: false, vertical: true)
 
             VStack(spacing: Tokens.Space.xxs) {
                 RecordButton(label: "Start recording",
                              hint: "Recording starts, then a \(Layout.countdownSeconds)-second countdown") { start() }
-                Text("Start")
-                    .font(Tokens.Typo.caption)
-                    .foregroundStyle(Tokens.Palette.ink2)
+                Text("Start recording")
+                    .font(Tokens.Typo.headline)
+                    .foregroundStyle(Tokens.Palette.ink)
                     .accessibilityHidden(true)
             }
             .frame(maxWidth: .infinity)
@@ -208,10 +208,10 @@ struct PerformOverlay: View {
             Label("\(camera.title) camera", systemImage: camera.symbol)
                 .font(Tokens.Typo.subhead)
                 .fontWeight(isOn ? .semibold : .regular)
-                .foregroundStyle(isOn ? AnyShapeStyle(accent.fill)
+                .foregroundStyle(isOn ? AnyShapeStyle(accent.on)
                                  : AnyShapeStyle(isEnabled ? Tokens.Palette.ink : Tokens.Palette.ink3))
                 .frame(maxWidth: .infinity, minHeight: Tokens.Space.touch)
-                .background(isOn ? accent.soft : Color.clear, in: Capsule())
+                .background(isOn ? accent.fill : Color.clear, in: Capsule())
                 .overlay {
                     Capsule().strokeBorder(isOn ? accent.fill : Tokens.Palette.line, lineWidth: Tokens.Stroke.selected)
                 }

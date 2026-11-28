@@ -20,6 +20,8 @@ struct SetupOverlay: View {
     let perform: () -> Void
 
     @Environment(\.verticalSizeClass) private var verticalSizeClass
+    /// The system's scheme, read outside the dark camera chrome, so primary buttons match the sheets.
+    @Environment(\.colorScheme) private var systemScheme
     @State private var showsTests = false
 
     var body: some View {
@@ -71,7 +73,7 @@ struct SetupOverlay: View {
     private var controls: some View {
         switch step {
         case .makeScene:
-            MakeScenePanel(finish: finishScene)
+            MakeScenePanel(finish: finishScene, buttonScheme: systemScheme)
         case .scene:
             VStack(spacing: Tokens.Space.sm) {
                 GestureReadout()
@@ -86,6 +88,7 @@ struct SetupOverlay: View {
 
 private struct MakeScenePanel: View {
     let finish: () -> Void
+    let buttonScheme: ColorScheme
     @Environment(StageStore.self) private var store
     @State private var patienceOver = false
 
@@ -107,13 +110,16 @@ private struct MakeScenePanel: View {
                     .accessibilityAddTraits(.updatesFrequently)
             }
             ScanMeter(scan: store.scan)
-            Text("Sweep the camera slowly across the floor and any tables where your props will go.")
+            Text(store.scan == .ready
+                 ? "Your stage is mapped. Finish to add objects and backgrounds."
+                 : "Sweep the camera slowly across the floor and any tables where your props will go.")
                 .font(Tokens.Typo.body)
-                .foregroundStyle(Tokens.Palette.ink2)
+                .foregroundStyle(Tokens.Palette.ink)
                 .fixedSize(horizontal: false, vertical: true)
 
             Button("Finish scene", systemImage: "checkmark") { finish() }
                 .primaryAction()
+                .environment(\.colorScheme, buttonScheme)
                 .disabled(store.scan != .ready)
                 .accessibilityHint(store.scan == .ready ? "Goes on to adding objects and backgrounds"
                                    : "Available once the scene is ready")

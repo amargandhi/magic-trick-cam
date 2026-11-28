@@ -83,12 +83,10 @@ private struct ItemFlowStep: View {
                         Button("Back", systemImage: "chevron.backward") { back() }
                     }
                 }
-                // Before anything is placed the flow can be cancelled; after that, the bottom button finishes it
-                // and a swipe down keeps the item as it is.
-                if flow.itemID == nil {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button("Cancel", systemImage: "xmark") { close() }
-                    }
+                // Close is always in the same place. Before anything is placed it cancels; after that it keeps
+                // the item as it is, like a swipe down.
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button(flow.itemID == nil ? "Cancel" : "Close", systemImage: "xmark") { close() }
                 }
             }
     }
@@ -421,7 +419,8 @@ private struct TriggerStep: View {
                 Button(flow.isEditing ? "Done" : "Add to scene") { close() }
                     .primaryAction()
                     .padding(.horizontal, Tokens.Space.md)
-                    .padding(.bottom, Tokens.Space.xs)
+                    .padding(.vertical, Tokens.Space.xs)
+                    .background(Tokens.Palette.sheet)
             }
         } else {
             ItemGone()
