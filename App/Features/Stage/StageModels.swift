@@ -270,6 +270,8 @@ final class StageStore {
     var canPlace = false
     /// The renderer sets this about twice a second on the back camera.
     var scan: StageScan = .starting
+    /// The screens set this to true while the person is making their scene and false once they finish.
+    var showsRoomMesh = true
     /// The renderer sets this about twice a second on the back camera: true when the placed objects are on
     /// the screen side of the phone, which is where the front camera will see them. A person who switches to
     /// the front camera while still pointing the back camera at their objects sees none of them, so the

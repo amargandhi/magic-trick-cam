@@ -44,6 +44,7 @@ final class StageRenderer: NSObject, StageRendering {
 
     private var placed: [UUID: Placed] = [:]
     private var tweens: [UUID: Tween] = [:]
+    private var sparkles: [StageSparkle] = []
     private var mode: StageMode = .setup
     private var activeCamera: StageCamera = .back
     private var selection: UUID?
@@ -233,6 +234,18 @@ final class StageRenderer: NSObject, StageRendering {
         #if targetEnvironment(simulator)
         let scan: StageScan = .ready
         #else
+        if let arView {
+            let showsRoomMesh = store?.showsRoomMesh == true && placed.isEmpty && mode == .setup
+                && activeCamera == .back && !isHandingOver
+                && ARWorldTrackingConfiguration.supportsSceneReconstruction(.mesh)
+            if showsRoomMesh != arView.debugOptions.contains(.showSceneUnderstanding) {
+                if showsRoomMesh {
+                    arView.debugOptions.insert(.showSceneUnderstanding)
+                } else {
+                    arView.debugOptions.remove(.showSceneUnderstanding)
+                }
+            }
+        }
         guard activeCamera == .back, !isHandingOver else { return }
         let scan: StageScan
         if let frame = arView.session.currentFrame, case .normal = frame.camera.trackingState {
@@ -269,6 +282,16 @@ final class StageRenderer: NSObject, StageRendering {
         layoutBackgrounds()
         clock += dt
         let reduceMotion = UIAccessibility.isReduceMotionEnabled
+        if reduceMotion {
+            clearSparkles()
+        } else {
+            for index in sparkles.indices { sparkles[index].advance(by: dt) }
+            sparkles.removeAll { sparkle in
+                guard sparkle.age >= 1.5 else { return false }
+                sparkle.root.removeFromParent()
+                return true
+            }
+        }
         updateFollowers(dt, reduceMotion: reduceMotion)
         for (id, var item) in placed {
             guard item.mover == nil, item.visible, item.effect == .float, tweens[id] == nil else { continue }
@@ -659,6 +682,7 @@ final class StageRenderer: NSObject, StageRendering {
     }
 
     func remove(_ id: UUID) {
+        clearSparkles()
         tweens[id] = nil
         placed[id]?.anchor.removeFromParent()
         placed[id] = nil
@@ -702,7 +726,10 @@ final class StageRenderer: NSObject, StageRendering {
                 let control = from * 0.5 + SIMD3<Float>(0, 0.8, 0)
                 content.position = from
                 content.orientation = simd_quatf(angle: StageEffectMath.flySpin(t: 0), axis: [0, 1, 0])
-                tweens[item.id] = Tween(kind: .fly(from: from, control: control), duration: 0.9, completion: finish)
+                tweens[item.id] = Tween(kind: .fly(from: from, control: control), duration: 0.9) { [weak self, anchor = entry.anchor] in
+                    finish()
+                    self?.startSparkle(at: anchor)
+                }
             } else {
                 content.position = .zero
                 content.orientation = simd_quatf(angle: 0, axis: [0, 1, 0])
@@ -721,6 +748,7 @@ final class StageRenderer: NSObject, StageRendering {
                 setOpacity(1, on: content)
                 content.scale = SIMD3(repeating: 0.01)
                 tweens[item.id] = Tween(kind: .scaleIn, duration: 0.35, completion: finish)
+                if entry.effect == .appear || entry.effect == .float { startSparkle(at: entry.anchor) }
             }
         } else {
             if reduceMotion {
@@ -744,6 +772,7 @@ final class StageRenderer: NSObject, StageRendering {
     func setMode(_ mode: StageMode) {
         self.mode = mode
         _ = container
+        clearSparkles()
         tweens.removeAll()
         for id in placed.keys { applyState(id) }
         if mode == .perform { reticle?.isEnabled = false }
@@ -756,6 +785,17 @@ final class StageRenderer: NSObject, StageRendering {
     }
 
     // MARK: State
+
+    private func startSparkle(at anchor: AnchorEntity) {
+        guard !UIAccessibility.isReduceMotionEnabled, let sparkle = StageSparkle(at: .zero) else { return }
+        anchor.addChild(sparkle.root)
+        sparkles.append(sparkle)
+    }
+
+    private func clearSparkles() {
+        for sparkle in sparkles { sparkle.root.removeFromParent() }
+        sparkles.removeAll()
+    }
 
     /// The resting look of an item for the current mode and visibility.
     private func applyState(_ id: UUID) {
