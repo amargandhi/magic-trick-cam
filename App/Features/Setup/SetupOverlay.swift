@@ -62,21 +62,6 @@ struct SetupOverlay: View {
             .padding(.horizontal, Tokens.Space.md)
             .cameraPanel(Capsule())
             Spacer(minLength: 0)
-            if step == .scene, !isSheetOpen {
-                Button { showsTests.toggle() } label: {
-                    Label("Test", systemImage: showsTests ? "hand.tap.fill" : "hand.tap")
-                        .font(Tokens.Typo.subhead)
-                        .foregroundStyle(Tokens.Palette.ink)
-                        .padding(.horizontal, Tokens.Space.sm)
-                        .frame(minHeight: Tokens.Space.touch)
-                        .contentShape(Capsule())
-                }
-                .buttonStyle(.plain)
-                .cameraPanel(Capsule())
-                .accessibilityLabel(showsTests ? "Hide test triggers" : "Show test triggers")
-                .accessibilityAddTraits(showsTests ? .isSelected : [])
-                .accessibilityHint("On-screen stand-ins for the Watch and AirPods gestures")
-            }
         }
     }
 
@@ -89,7 +74,7 @@ struct SetupOverlay: View {
             VStack(spacing: Tokens.Space.sm) {
                 GestureReadout()
                 if showsTests { TestTriggers() }
-                ScenePanel(addMore: addMore, edit: edit, perform: perform)
+                ScenePanel(showsTests: $showsTests, addMore: addMore, edit: edit, perform: perform)
             }
         }
     }
@@ -128,7 +113,7 @@ private struct MakeScenePanel: View {
                 .foregroundStyle(Tokens.Palette.ink)
                 .fixedSize(horizontal: false, vertical: true)
 
-            Button("Finish scene", systemImage: "checkmark") { finish() }
+            Button("Finish scene") { finish() }
                 .primaryAction()
                 .environment(\.colorScheme, buttonScheme)
                 .disabled(store.scan != .ready)
@@ -182,6 +167,7 @@ private struct ScanMeter: View {
 // MARK: Scene
 
 private struct ScenePanel: View {
+    @Binding var showsTests: Bool
     let addMore: () -> Void
     let edit: (StageItem) -> Void
     let perform: () -> Void
@@ -239,7 +225,20 @@ private struct ScenePanel: View {
                         .accessibilityHidden(true)
                 }
 
-                Color.clear.frame(maxWidth: .infinity, maxHeight: 0)
+                Button { showsTests.toggle() } label: {
+                    Label("Test", systemImage: showsTests ? "hand.tap.fill" : "hand.tap")
+                        .font(Tokens.Typo.headline)
+                        .foregroundStyle(Tokens.Palette.ink)
+                        .padding(.horizontal, Tokens.Space.md)
+                        .frame(minHeight: Tokens.Space.touch)
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .cameraPanel(Capsule())
+                .frame(maxWidth: .infinity, alignment: .trailing)
+                .accessibilityLabel(showsTests ? "Hide test triggers" : "Show test triggers")
+                .accessibilityHint("On-screen stand-ins for the Watch and AirPods gestures")
+                .accessibilityAddTraits(showsTests ? .isSelected : [])
             }
         }
     }

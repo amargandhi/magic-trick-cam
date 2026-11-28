@@ -58,7 +58,8 @@ struct ItemFlowSheet: View {
             .presentationBackground(Tokens.Palette.sheet)
             .interactiveDismissDisabled(current.step == .place)
             .onChange(of: current.step, initial: true) { _, step in
-                detent = step == .place ? Layout.placeDetent : (step == .trigger ? .large : .medium)
+                // Where stays short so the room shows; the choices get the whole sheet, so no row is cut off.
+                detent = step == .place ? Layout.placeDetent : .large
             }
         }
     }
@@ -168,8 +169,8 @@ private struct WhatStep: View {
     @State private var kind: ItemKind = .topHat
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: Tokens.Space.md) {
+        Form {
+            Section {
                 Picker("Kind", selection: $showsBackdrops) {
                     Text("Objects").tag(false)
                     Text("Backgrounds").tag(true)
@@ -185,7 +186,8 @@ private struct WhatStep: View {
                     .font(Tokens.Typo.caption)
                     .foregroundStyle(Tokens.Palette.ink2)
                     .fixedSize(horizontal: false, vertical: true)
-
+            }
+            Section {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: Layout.trayChoiceWidth), spacing: Tokens.Space.sm)],
                           spacing: Tokens.Space.sm) {
                     ForEach(showsBackdrops ? ItemKind.backdrops : ItemKind.objects) { choice in
@@ -193,8 +195,8 @@ private struct WhatStep: View {
                     }
                 }
                 .sensoryFeedback(Tokens.Haptic.select, trigger: kind)
+                .padding(.vertical, Tokens.Space.xs)
             }
-            .padding(Tokens.Space.md)
         }
         .safeAreaInset(edge: .bottom) {
             Button(kind.isBackdrop ? "Add \(kind.title.lowercased())" : "Next: place it") { next() }
@@ -267,7 +269,7 @@ private struct WhereStep: View {
     @State private var placed = 0
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Tokens.Space.sm) {
+        Form {
             Label(store.canPlace ? "The dot is on a surface. Place it there, or move to choose another spot."
                   : "Move the phone until the dot sits on a floor or table.",
                   systemImage: store.canPlace ? "checkmark.circle" : "viewfinder")
@@ -275,6 +277,8 @@ private struct WhereStep: View {
                 .foregroundStyle(Tokens.Palette.ink)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.updatesFrequently)
+        }
+        .safeAreaInset(edge: .bottom) {
             Button {
                 place()
             } label: {
@@ -285,9 +289,10 @@ private struct WhereStep: View {
             .disabled(!store.canPlace)
             .sensoryFeedback(Tokens.Haptic.success, trigger: placed)
             .accessibilityHint(store.canPlace ? "Puts it where the dot is" : "Point the camera at a floor or table first")
+            .padding(.horizontal, Tokens.Space.md)
+            .padding(.vertical, Tokens.Space.xs)
+            .background(Tokens.Palette.sheet)
         }
-        .padding(.horizontal, Tokens.Space.md)
-        .frame(maxHeight: .infinity, alignment: .top)
     }
 
     private func place() {
@@ -382,7 +387,8 @@ private struct TriggerStep: View {
                     Text("AirPods")
                 } footer: {
                     if !headLive {
-                        Label("Your AirPods aren't connected. Put them in to use head moves.", systemImage: "airpods")
+                        Label("Your AirPods aren't connected. You can still choose these, and rehearse with the test buttons.",
+                              systemImage: "airpods")
                     }
                 }
                 Section {

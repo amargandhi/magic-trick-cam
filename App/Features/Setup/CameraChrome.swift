@@ -9,6 +9,8 @@ struct RecordButton: View {
     let label: String
     var hint: String = ""
     var isEnabled = true
+    /// A small mark inside the red disc, such as the countdown length.
+    var centreText: String?
     let action: () -> Void
 
     var body: some View {
@@ -19,6 +21,13 @@ struct RecordButton: View {
                 Circle()
                     .fill(isEnabled ? Tokens.Palette.record : Tokens.Palette.ink3)
                     .frame(width: Layout.recordInner, height: Layout.recordInner)
+                if let centreText {
+                    Text(centreText)
+                        .font(Tokens.Typo.data)
+                        .fontWeight(.bold)
+                        .foregroundStyle(Tokens.Palette.ink)
+                        .accessibilityHidden(true)
+                }
             }
             .frame(width: Layout.recordButton, height: Layout.recordButton)
             .contentShape(Circle())
