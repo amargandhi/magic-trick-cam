@@ -53,13 +53,17 @@ struct CuesSheet: View {
 /// Rules in plain words: "On Raise wrist", "0.5 s after Top hat".
 enum CueWords {
     static func rule(for item: StageItem, in store: StageStore) -> String {
+        let trigger: String
         switch item.start {
         case .gesture(let gesture):
-            return "On \(gesture.title)"
+            trigger = "On \(gesture.title)"
         case .follows(let leader, let delay):
             let name = store.item(leader)?.name ?? "another item"
-            return delay > 0 ? "\(seconds(delay)) after \(name)" : "With \(name)"
+            trigger = delay > 0 ? "\(seconds(delay)) after \(name)" : "With \(name)"
         }
+        // Backgrounds always fade, so their effect is never named.
+        guard !item.kind.isBackdrop, item.effect != .appear else { return trigger }
+        return "\(trigger) · \(item.effect.title)"
     }
 
     static func seconds(_ value: Double) -> String {
@@ -148,26 +152,18 @@ struct CueEditor: View {
                     .font(Tokens.Typo.caption)
             }
 
-            Section("Effect") {
-                ForEach(Effect.allCases) { effect in
-                    Button {
-                        update { $0.effect = effect }
-                    } label: {
-                        HStack {
-                            Text(effect.title)
-                                .foregroundStyle(effect.isAvailable ? Tokens.Palette.ink : Tokens.Palette.ink3)
-                            Spacer()
-                            if !effect.isAvailable {
-                                Text("Later").font(Tokens.Typo.caption).foregroundStyle(Tokens.Palette.ink3)
-                            } else if item.effect == effect {
-                                Image(systemName: "checkmark").foregroundStyle(.tint)
-                            }
-                        }
-                        .frame(minHeight: Tokens.Space.touch)
+            if item.kind.isBackdrop {
+                Section("Effect") {
+                    Text("A background fades in and out.")
+                        .font(Tokens.Typo.body)
+                        .foregroundStyle(Tokens.Palette.ink2)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            } else {
+                Section("Effect") {
+                    ForEach(Effect.allCases) { effect in
+                        effectRow(effect, selected: item.effect == effect)
                     }
-                    .disabled(!effect.isAvailable)
-                    .accessibilityLabel(effect.isAvailable ? effect.title : "\(effect.title), later")
-                    .accessibilityAddTraits(item.effect == effect ? .isSelected : [])
                 }
             }
 
@@ -191,6 +187,39 @@ struct CueEditor: View {
                 }
             }
         }
+    }
+
+    /// One effect: title, a line saying what it looks like, and a tick or "Later". One button, one target.
+    private func effectRow(_ effect: Effect, selected: Bool) -> some View {
+        Button {
+            update { $0.effect = effect }
+        } label: {
+            HStack(alignment: .firstTextBaseline, spacing: Tokens.Space.sm) {
+                VStack(alignment: .leading, spacing: Tokens.Space.xxs) {
+                    Text(effect.title)
+                        .font(Tokens.Typo.body)
+                        .foregroundStyle(effect.isAvailable ? Tokens.Palette.ink : Tokens.Palette.ink3)
+                    Text(effect.detail)
+                        .font(Tokens.Typo.caption)
+                        .foregroundStyle(effect.isAvailable ? Tokens.Palette.ink2 : Tokens.Palette.ink3)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
+                if !effect.isAvailable {
+                    Text("Later").font(Tokens.Typo.caption).foregroundStyle(Tokens.Palette.ink3)
+                } else if selected {
+                    Image(systemName: "checkmark").foregroundStyle(.tint)
+                }
+            }
+            .frame(maxWidth: .infinity, minHeight: Tokens.Space.touch, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .disabled(!effect.isAvailable)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(effect.isAvailable
+                            ? "\(effect.title). \(effect.detail)"
+                            : "\(effect.title), later. \(effect.detail)")
+        .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
     }
 
     private func binding<Value>(_ path: WritableKeyPath<StageItem, Value>, _ fallback: StageItem) -> Binding<Value> {

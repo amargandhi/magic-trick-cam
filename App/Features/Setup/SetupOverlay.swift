@@ -10,6 +10,9 @@ struct SetupOverlay: View {
 
     @Environment(StageStore.self) private var store
     @Environment(\.verticalSizeClass) private var verticalSizeClass
+    /// Held here, not in `Tray`: portrait and landscape build separate trays, so a rotation would reset them.
+    @State private var showsBackdrops = false
+    @State private var kind: ItemKind = .topHat
 
     var body: some View {
         if verticalSizeClass == .compact {
@@ -22,7 +25,7 @@ struct SetupOverlay: View {
                     PerformButton(perform: perform)
                     Spacer(minLength: 0)
                     TestTriggers()
-                    Tray(showCues: { sheet = .cues })
+                    Tray(showsBackdrops: $showsBackdrops, kind: $kind, showCues: { sheet = .cues })
                 }
                 .frame(width: Layout.sidePanelWidth)
             }
@@ -33,7 +36,7 @@ struct SetupOverlay: View {
                 TopBar(perform: perform)
                 Spacer(minLength: Tokens.Space.lg)
                 TestTriggers()
-                Tray(showCues: { sheet = .cues })
+                Tray(showsBackdrops: $showsBackdrops, kind: $kind, showCues: { sheet = .cues })
             }
             .frame(maxWidth: Layout.trayMaxWidth)
             .padding(.horizontal, Tokens.Space.md)
@@ -213,10 +216,10 @@ private struct TestTriggers: View {
 // MARK: Tray
 
 private struct Tray: View {
+    @Binding var showsBackdrops: Bool
+    @Binding var kind: ItemKind
     let showCues: () -> Void
     @Environment(StageStore.self) private var store
-    @State private var showsBackdrops = false
-    @State private var kind: ItemKind = .topHat
     @State private var placed = 0
 
     var body: some View {
