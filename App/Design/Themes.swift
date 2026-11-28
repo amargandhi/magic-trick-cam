@@ -94,7 +94,7 @@ public struct KitTheme: Hashable, Sendable {
     public static let all: [KitTheme] = [.ink, .plum, .track]
 }
 
-// MARK: - (a) Ink: paper and ink, deep blue accent. The default.
+// MARK: - (a) Ink: paper and ink, the icon's violet accent. The default.
 
 //  Text contrast (ratio against paper / sheet / soft)
 //  LIGHT  paper #F5F3F1  sheet #FFFFFF  soft #EFECE9
@@ -105,8 +105,8 @@ public struct KitTheme: Hashable, Sendable {
 //    negative  #B5302C    5.54   6.13   5.21
 //    agent     #8949A3    5.35   5.92   5.03
 //    sense     #126E83    5.29   5.86   4.98
-//    accent    #2145A9    7.62   8.44   7.17
-//    white on accent fill 8.44 · accent on accent.soft #E7ECF8 7.13
+//    accent    #6B3FC4    6.06   6.70   5.6
+//    white on accent fill 6.70 · accent on accent.soft #EFE9FB 5.66
 //  DARK   paper #0C0E12  sheet #15171B  soft #1E2125
 //    ink       #ECE9E5   15.96  14.83  13.35
 //    ink2      #BBBEC3   10.36   9.63   8.67
@@ -115,11 +115,11 @@ public struct KitTheme: Hashable, Sendable {
 //    negative  #E8605B    5.75   5.35   4.81
 //    agent     #B57FD0    6.36   5.91   5.32
 //    sense     #48ADC8    7.44   6.91   6.22
-//    accent    #5787EF    5.63   5.23   4.71
-//    #0C0E12 on accent fill 5.63 · accent on accent.soft #141E38 4.81
+//    accent    #A78BFA    7.1    6.6    5.9
+//    #0C0E12 on accent fill 7.1 · accent on accent.soft #21163D 6.2
 
 public extension KitTheme {
-    /// Paper and ink with a deep blue accent (ForkPlot "proof"). Follows the system scheme.
+    /// Paper and ink with the app icon's violet accent. Follows the system scheme.
     static let ink = KitTheme(
         name: "Ink",
         palette: KitPalette(
@@ -137,7 +137,8 @@ public extension KitTheme {
             // Light value is ForkPlot's text variant; the old #2994AE was 3.19:1 on paper.
             sense: (0x126E83, 0x48ADC8)
         ),
-        accent: .proof
+        // Magic Trick Cam: the icon's violet, not ForkPlot's blue. One accent; red is for record only.
+        accent: .violet
     )
 }
 
