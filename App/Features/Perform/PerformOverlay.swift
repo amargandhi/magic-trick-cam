@@ -129,7 +129,7 @@ struct PerformOverlay: View {
             .cameraPanel(Capsule())
             Spacer(minLength: 0)
             if canLeave {
-                LiveCameraButton {
+                LiveCameraButton(compact: true) {
                     cameraError = nil
                     cameraTarget = store.camera == .back ? .front : .back
                 }
@@ -169,8 +169,8 @@ struct PerformOverlay: View {
             VStack(spacing: Tokens.Space.lg) {
                 VStack(alignment: .leading, spacing: Tokens.Space.sm) {
                     VStack(alignment: .leading, spacing: Tokens.Space.xxs) {
-                        Text(store.camera == .front ? "Prop the phone up, screen facing your stage."
-                             : "Prop the phone up, back camera facing your stage.")
+                        Text(store.camera == .front ? "Front camera. Prop the phone up, screen facing your stage."
+                             : "Back camera. Prop the phone up, facing your stage.")
                             .font(Tokens.Typo.headline)
                             .foregroundStyle(Tokens.Palette.ink)
                         Text("\(Layout.countdownSeconds)-second countdown, then perform. Tap the screen to stop.")

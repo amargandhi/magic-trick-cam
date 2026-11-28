@@ -91,6 +91,8 @@ struct CameraSwitchPanel: View {
 
 /// The live camera as a compact control: which camera is on, and a tap to switch to the other one.
 struct LiveCameraButton: View {
+    /// Icon only, like the Camera app's flip control, where the top bar is crowded.
+    var compact = false
     let action: () -> Void
     @Environment(StageStore.self) private var store
 
@@ -99,14 +101,16 @@ struct LiveCameraButton: View {
             HStack(spacing: Tokens.Space.xs) {
                 Image(systemName: "arrow.triangle.2.circlepath.camera")
                     .font(Tokens.Typo.headline)
-                Text("\(store.camera.title) camera")
-                    .font(Tokens.Typo.subhead)
-                    .fontWeight(.semibold)
-                    .fixedSize()
+                if !compact {
+                    Text("\(store.camera.title) camera")
+                        .font(Tokens.Typo.subhead)
+                        .fontWeight(.semibold)
+                        .fixedSize()
+                }
             }
             .foregroundStyle(Tokens.Palette.ink)
-            .padding(.horizontal, Tokens.Space.md)
-            .frame(minHeight: Tokens.Space.touch)
+            .padding(.horizontal, compact ? 0 : Tokens.Space.md)
+            .frame(minWidth: Tokens.Space.touch, minHeight: Tokens.Space.touch)
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
