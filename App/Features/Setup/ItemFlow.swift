@@ -160,7 +160,7 @@ private struct StepIndicator: View {
                     .font(Tokens.Typo.caption)
                     .foregroundStyle(Tokens.Palette.ink2)
             }
-            .padding(.horizontal, Tokens.Space.md)
+            .padding(.horizontal, Tokens.Space.lg)
             .padding(.vertical, Tokens.Space.xs)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Step \(index + 1) of \(steps.count), \(flow.step.title)")
@@ -178,8 +178,8 @@ private struct WhatStep: View {
     @State private var kind: ItemKind = .topHat
 
     var body: some View {
-        Form {
-            Section {
+        ScrollView {
+            VStack(alignment: .leading, spacing: Tokens.Space.md) {
                 Picker("Kind", selection: $showsBackdrops) {
                     Text("Objects").tag(false)
                     Text("Backgrounds").tag(true)
@@ -195,10 +195,7 @@ private struct WhatStep: View {
                     .font(Tokens.Typo.caption)
                     .foregroundStyle(Tokens.Palette.ink2)
                     .fixedSize(horizontal: false, vertical: true)
-            }
-            .listRowBackground(Color.clear)
-            .listRowInsets(EdgeInsets())
-            Section {
+
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: Layout.trayChoiceWidth), spacing: Tokens.Space.sm, alignment: .top)],
                           spacing: Tokens.Space.sm) {
                     ForEach(showsBackdrops ? ItemKind.backdrops : ItemKind.objects) { choice in
@@ -206,10 +203,11 @@ private struct WhatStep: View {
                     }
                 }
                 .sensoryFeedback(Tokens.Haptic.select, trigger: kind)
-                .listRowBackground(Color.clear)
-                .listRowInsets(EdgeInsets())
             }
+            .padding(.horizontal, Tokens.Space.lg)
+            .padding(.vertical, Tokens.Space.md)
         }
+        .background(Tokens.Palette.ground)
         .safeAreaInset(edge: .bottom) {
             Button(kind.isBackdrop ? "Add \(kind.title.lowercased())" : "Next: place it") { next() }
                 .primaryAction()

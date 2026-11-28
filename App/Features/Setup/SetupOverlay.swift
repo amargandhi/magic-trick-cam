@@ -69,7 +69,7 @@ struct SetupOverlay: View {
             .cameraPanel(Capsule())
             Spacer(minLength: 0)
             if step == .scene, cameraTarget == nil {
-                LiveCameraButton {
+                LiveCameraButton(compact: true) {
                     cameraError = nil
                     cameraTarget = store.camera == .back ? .front : .back
                 }

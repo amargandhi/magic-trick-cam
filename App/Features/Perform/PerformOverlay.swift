@@ -96,7 +96,7 @@ struct PerformOverlay: View {
         Group {
             if verticalSizeClass == .compact {
                 HStack(alignment: .top, spacing: Tokens.Space.md) {
-                    topBar.fixedSize()
+                    if showsTopBar { topBar.fixedSize() }
                     Spacer(minLength: 0)
                     ScrollView(.vertical) { controls() }
                         .scrollIndicators(.hidden)
@@ -106,7 +106,7 @@ struct PerformOverlay: View {
                 }
             } else {
                 VStack(spacing: Tokens.Space.md) {
-                    topBar
+                    if showsTopBar { topBar }
                     Spacer(minLength: 0)
                     controls()
                 }
@@ -128,7 +128,7 @@ struct PerformOverlay: View {
             .padding(.horizontal, Tokens.Space.md)
             .cameraPanel(Capsule())
             Spacer(minLength: 0)
-            if canLeave {
+            if phase == .ready, cameraTarget == nil {
                 LiveCameraButton(compact: true) {
                     cameraError = nil
                     cameraTarget = store.camera == .back ? .front : .back
@@ -138,9 +138,10 @@ struct PerformOverlay: View {
         }
     }
 
-    private var canLeave: Bool {
+    /// The top bar belongs to Ready; after a take the card's own buttons are the way on.
+    private var showsTopBar: Bool {
         switch phase {
-        case .ready, .finished, .notRecorded: cameraTarget == nil
+        case .ready, .starting, .armed: true
         default: false
         }
     }
@@ -229,12 +230,9 @@ struct PerformOverlay: View {
                              hint: "Recording starts, then a \(Layout.countdownSeconds)-second countdown",
                              action: action)
                 Text(label == "Start" ? "Start recording" : label)
-                    .font(Tokens.Typo.subhead)
+                    .font(Tokens.Typo.caption)
                     .fontWeight(.semibold)
                     .foregroundStyle(Tokens.Palette.ink)
-                    .padding(.horizontal, Tokens.Space.sm)
-                    .padding(.vertical, Tokens.Space.xxs)
-                    .cameraPanel(Capsule())
                     .fixedSize()
                     .accessibilityHidden(true)
             }
@@ -315,7 +313,7 @@ struct PerformOverlay: View {
         if let cameraTarget {
             switchPanel(cameraTarget)
         } else if let url {
-            doneCard(title: "Your trick is recorded.", message: finishedMessage) {
+            doneCard(title: "Your trick is recorded", message: finishedMessage) {
                 ShareLink(item: url, preview: SharePreview("Magic trick", image: Image(systemName: "video"))) {
                     Label("Save or share", systemImage: "square.and.arrow.up")
                         .frame(maxWidth: .infinity)
@@ -326,7 +324,7 @@ struct PerformOverlay: View {
             }
             .sensoryFeedback(Tokens.Haptic.success, trigger: url)
         } else {
-            doneCard(title: "Performance finished.", message: Self.noVideoReason) {
+            doneCard(title: "Performance finished", message: Self.noVideoReason) {
                 betweenTakes
             }
         }
@@ -360,11 +358,15 @@ struct PerformOverlay: View {
     }
 
     private func notRecorded(_ reason: String) -> some View {
-        doneCard(title: "Can't record.", message: reason) {
+        doneCard(title: "Can't record", message: reason) {
             Button("Try again", systemImage: "arrow.clockwise") { start() }
                 .primaryAction()
                 .environment(\.colorScheme, systemScheme)
-            SecondaryCapsule(title: "Perform without recording", symbol: "play", fills: true) { start(recording: false) }
+            HStack(spacing: Tokens.Space.sm) {
+                SecondaryCapsule(title: "Without recording", symbol: "play", fills: true) { start(recording: false) }
+                SecondaryCapsule(title: "Done", symbol: "checkmark", fills: true) { leave() }
+                    .accessibilityHint("Back to the scene")
+            }
         }
     }
 

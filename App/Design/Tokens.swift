@@ -357,4 +357,6 @@ private nonisolated extension UIColor {
 public extension Tokens.Palette {
     /// The record control, and nothing else. Camera red, re-picked brighter for dark.
     static let record = Color(light: 0xD92D20, dark: 0xFF453A)
+    /// The ground of a grouped sheet, so a custom step matches the list steps beside it.
+    static let ground = Color(uiColor: .systemGroupedBackground)
 }
