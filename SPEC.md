@@ -49,16 +49,21 @@ Thresholds are constants in one place and the Watch shows the live angles, so th
 
 ## What can be placed
 
-- **Objects:** top hat, crystal ball, playing card, gift box, balloon, "Ta-da" sign. All are built in code (no downloaded models).
+- **Objects:** retro rocket, top hat, rabbit, star wand, ace fan and fortune crystal are 3D models bundled with the app (USDZ, in `App/Resources/Props`), loaded once and copied for each placement. Gift box, balloon and "Ta-da" sign are built in code, and every model has a code-built stand-in if its file fails to load.
 - **Virtual backgrounds:** stage curtain, night sky, spotlight, studio wall. A background fills the whole frame behind you, like the virtual background in a video call, and a trigger switches it on or off. It is drawn with ARKit's own people occlusion (person segmentation with depth): the image sits far behind everything, and ARKit draws people in front of it. Placed objects also stay in front. Only one background shows at a time: switching one on switches the other off. A background needs no surface, so it is added, not placed, and it has no ghost.
 
 ## Effects
 
-| Effect | State |
-|---|---|
-| Appear (pop in, pop out) | Version 1 |
-| Fly in | Next |
-| Follow me (item tracks the performer) | Next |
+A trigger still only switches an item on and off. The effect decides what on and off look like, so "fly in on one trigger, take off on the next" needs no extra cue.
+
+| Effect | Switching on | Switching off | State |
+|---|---|---|---|
+| Appear | Pops in on its spot | Pops out | Built |
+| Fly in | Swoops in from out of frame, up and to the right, turns once and lands on its spot | Takes off: lifts, spins and fades out of the top of the frame | Built |
+| Float | Pops in, rises 25 cm and hovers with a slow turn | Pops out | Built |
+| Follow me | Stays above the performer | | Later |
+
+Virtual backgrounds always fade. With Reduce Motion on, every effect is a fade and Float holds still at its height. New rockets start with Fly in and new balloons with Float.
 
 ## Architecture
 
