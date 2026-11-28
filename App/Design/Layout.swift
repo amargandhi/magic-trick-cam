@@ -40,7 +40,11 @@ nonisolated enum Layout {
     /// The state dot beside a remote's icon in the status strip.
     static let statusDot: CGFloat = 6
     /// The add flow's sheet height on the Where step: short, so the reticle and the room stay in view.
-    static let placeDetent = PresentationDetent.height(220)
+    static let placeDetent = PresentationDetent.height(300)
+    /// How dark the scrim under camera panels is (0 to 1), so text reads over any camera image.
+    static let chromeScrim: Double = 0.55
+    /// Seconds the phone must stay turned (objects on the screen side) before switching to the front camera.
+    static let holdStill: Double = 1
     /// One bar of the add flow's step indicator.
     static let stepBar: CGFloat = 4
     /// Seconds of scanning before "Continue anyway" appears, so nobody is stuck on Make scene.

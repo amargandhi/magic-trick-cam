@@ -14,13 +14,21 @@ enum SetupStep: Equatable {
 
 struct SetupOverlay: View {
     let step: SetupStep
+    /// True while the add flow's sheet is up: the test control steps aside so nothing competes with it.
+    var isSheetOpen = false
     let finishScene: () -> Void
     let addMore: () -> Void
     let edit: (StageItem) -> Void
     let perform: () -> Void
 
     @Environment(\.verticalSizeClass) private var verticalSizeClass
+    /// The system's scheme, read outside the dark camera chrome, so primary buttons match the sheets.
+    @Environment(\.colorScheme) private var systemScheme
     @State private var showsTests = false
+    /// The camera being switched to, while the switch panel replaces the controls.
+    @State private var cameraTarget: StageCamera?
+    @State private var cameraError: String?
+    @Environment(StageStore.self) private var store
 
     var body: some View {
         Group {
@@ -47,6 +55,8 @@ struct SetupOverlay: View {
         .padding(.vertical, Tokens.Space.xs)
         .cameraChrome()
         .animation(Tokens.Motion.curve(), value: showsTests)
+        .animation(Tokens.Motion.curve(), value: cameraTarget)
+        .animation(Tokens.Motion.curve(), value: cameraError)
     }
 
     private var strip: some View {
@@ -56,13 +66,13 @@ struct SetupOverlay: View {
                 AirPodsIndicator()
             }
             .padding(.horizontal, Tokens.Space.md)
-            .glassEffect(in: Capsule())
+            .cameraPanel(Capsule())
             Spacer(minLength: 0)
-            if step == .scene {
-                CameraIconButton(symbol: showsTests ? "hand.tap.fill" : "hand.tap",
-                                 label: showsTests ? "Hide test triggers" : "Show test triggers",
-                                 isOn: showsTests) { showsTests.toggle() }
-                    .accessibilityHint("On-screen stand-ins for the Watch and AirPods gestures")
+            if step == .scene, cameraTarget == nil {
+                LiveCameraButton {
+                    cameraError = nil
+                    cameraTarget = store.camera == .back ? .front : .back
+                }
             }
         }
     }
@@ -71,12 +81,29 @@ struct SetupOverlay: View {
     private var controls: some View {
         switch step {
         case .makeScene:
-            MakeScenePanel(finish: finishScene)
+            MakeScenePanel(finish: finishScene, buttonScheme: systemScheme)
         case .scene:
-            VStack(spacing: Tokens.Space.sm) {
-                GestureReadout()
-                if showsTests { TestTriggers() }
-                ScenePanel(addMore: addMore, edit: edit, perform: perform)
+            if let cameraTarget {
+                CameraSwitchPanel(target: cameraTarget, finished: { error in
+                    cameraError = error?.message
+                    self.cameraTarget = nil
+                }, cancel: { self.cameraTarget = nil })
+            } else {
+                VStack(spacing: Tokens.Space.sm) {
+                    if let cameraError {
+                        Label(cameraError, systemImage: "exclamationmark.triangle")
+                            .font(Tokens.Typo.subhead)
+                            .foregroundStyle(Tokens.Palette.ink)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(Tokens.Space.md)
+                            .cameraPanel(RoundedRectangle(cornerRadius: Tokens.Radius.glass))
+                            .onTapGesture { self.cameraError = nil }
+                    }
+                    GestureReadout()
+                    if showsTests { TestTriggers() }
+                    ScenePanel(showsTests: $showsTests, addMore: addMore, edit: edit, perform: perform)
+                }
             }
         }
     }
@@ -86,6 +113,7 @@ struct SetupOverlay: View {
 
 private struct MakeScenePanel: View {
     let finish: () -> Void
+    let buttonScheme: ColorScheme
     @Environment(StageStore.self) private var store
     @State private var patienceOver = false
 
@@ -107,13 +135,16 @@ private struct MakeScenePanel: View {
                     .accessibilityAddTraits(.updatesFrequently)
             }
             ScanMeter(scan: store.scan)
-            Text("Sweep the camera slowly across the floor and any tables where your props will go.")
+            Text(store.scan == .ready
+                 ? "Your stage is mapped. Finish to add objects and backgrounds."
+                 : "Sweep the camera slowly across the floor and any tables where your props will go.")
                 .font(Tokens.Typo.body)
-                .foregroundStyle(Tokens.Palette.ink2)
+                .foregroundStyle(Tokens.Palette.ink)
                 .fixedSize(horizontal: false, vertical: true)
 
-            Button("Finish scene", systemImage: "checkmark") { finish() }
+            Button("Finish scene") { finish() }
                 .primaryAction()
+                .environment(\.colorScheme, buttonScheme)
                 .disabled(store.scan != .ready)
                 .accessibilityHint(store.scan == .ready ? "Goes on to adding objects and backgrounds"
                                    : "Available once the scene is ready")
@@ -125,7 +156,7 @@ private struct MakeScenePanel: View {
             }
         }
         .padding(Tokens.Space.md)
-        .glassEffect(in: RoundedRectangle(cornerRadius: Tokens.Radius.glass))
+        .cameraPanel(RoundedRectangle(cornerRadius: Tokens.Radius.glass))
         .animation(Tokens.Motion.curve(), value: store.scan)
         .animation(Tokens.Motion.curve(), value: patienceOver)
         .sensoryFeedback(Tokens.Haptic.success, trigger: store.scan == .ready)
@@ -165,6 +196,7 @@ private struct ScanMeter: View {
 // MARK: Scene
 
 private struct ScenePanel: View {
+    @Binding var showsTests: Bool
     let addMore: () -> Void
     let edit: (StageItem) -> Void
     let perform: () -> Void
@@ -179,7 +211,7 @@ private struct ScenePanel: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(Tokens.Space.md)
-                    .glassEffect(in: RoundedRectangle(cornerRadius: Tokens.Radius.glass))
+                    .cameraPanel(RoundedRectangle(cornerRadius: Tokens.Radius.glass))
             } else {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: Tokens.Space.xs) {
@@ -201,7 +233,7 @@ private struct ScenePanel: View {
                         .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
-                .glassEffect(in: Capsule())
+                .cameraPanel(Capsule())
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityHint("Adds an object or a background to your scene")
 
@@ -216,10 +248,26 @@ private struct ScenePanel: View {
                         .font(Tokens.Typo.caption)
                         .fontWeight(.semibold)
                         .foregroundStyle(store.items.isEmpty ? Tokens.Palette.ink3 : Tokens.Palette.ink)
+                        .padding(.horizontal, Tokens.Space.sm)
+                        .padding(.vertical, Tokens.Space.xxs)
+                        .cameraPanel(Capsule())
                         .accessibilityHidden(true)
                 }
 
-                Color.clear.frame(maxWidth: .infinity, maxHeight: 0)
+                Button { showsTests.toggle() } label: {
+                    Label("Test", systemImage: showsTests ? "hand.tap.fill" : "hand.tap")
+                        .font(Tokens.Typo.headline)
+                        .foregroundStyle(Tokens.Palette.ink)
+                        .padding(.horizontal, Tokens.Space.md)
+                        .frame(minHeight: Tokens.Space.touch)
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .cameraPanel(Capsule())
+                .frame(maxWidth: .infinity, alignment: .trailing)
+                .accessibilityLabel(showsTests ? "Hide test triggers" : "Show test triggers")
+                .accessibilityHint("On-screen stand-ins for the Watch and AirPods gestures")
+                .accessibilityAddTraits(showsTests ? .isSelected : [])
             }
         }
     }
@@ -250,7 +298,7 @@ private struct ItemChip: View {
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
-        .glassEffect(in: Capsule())
+        .cameraPanel(Capsule())
         .accessibilityLabel("\(item.name), \(CueWords.rule(for: item, in: store))")
         .accessibilityHint("Edits its action and trigger")
     }
@@ -270,7 +318,7 @@ struct WatchStatusChip: View {
                 .foregroundStyle(.primary)
                 .padding(.horizontal, Tokens.Space.sm)
                 .frame(minHeight: Tokens.Space.touch)
-                .glassEffect()
+                .cameraPanel(Capsule())
                 .accessibilityElement(children: .combine)
                 .accessibilityLabel("Watch: \(Self.text(status))")
         }
@@ -314,7 +362,7 @@ private struct GestureReadout: View {
                     .foregroundStyle(Tokens.Palette.ink)
                     .padding(.horizontal, Tokens.Space.sm)
                     .padding(.vertical, Tokens.Space.xs)
-                    .glassEffect()
+                    .cameraPanel(Capsule())
                     .transition(.opacity)
                     .accessibilityAddTraits(.updatesFrequently)
             }
@@ -367,7 +415,7 @@ private struct TestTriggers: View {
             .padding(.vertical, Tokens.Space.xxs)
         }
         .scrollIndicators(.hidden)
-        .glassEffect(in: RoundedRectangle(cornerRadius: Tokens.Radius.glass))
+        .cameraPanel(RoundedRectangle(cornerRadius: Tokens.Radius.glass))
         .transition(.opacity)
     }
 

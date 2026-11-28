@@ -58,7 +58,8 @@ struct ItemFlowSheet: View {
             .presentationBackground(Tokens.Palette.sheet)
             .interactiveDismissDisabled(current.step == .place)
             .onChange(of: current.step, initial: true) { _, step in
-                detent = step == .place ? Layout.placeDetent : (step == .trigger ? .large : .medium)
+                // Where stays short so the room shows; the choices get the whole sheet, so no row is cut off.
+                detent = step == .place ? Layout.placeDetent : .large
             }
         }
     }
@@ -83,12 +84,10 @@ private struct ItemFlowStep: View {
                         Button("Back", systemImage: "chevron.backward") { back() }
                     }
                 }
+                // Close is always in the same place. Before anything is placed it cancels; after that it keeps
+                // the item as it is, like a swipe down.
                 ToolbarItem(placement: .topBarTrailing) {
-                    if flow.itemID == nil {
-                        Button("Cancel", systemImage: "xmark") { close() }
-                    } else {
-                        Button("Done") { close() }
-                    }
+                    Button(flow.itemID == nil ? "Cancel" : "Close", systemImage: "xmark") { close() }
                 }
             }
     }
@@ -97,9 +96,9 @@ private struct ItemFlowStep: View {
         if flow.isEditing, let item = store.item(flow.itemID) { return item.name }
         switch flow.step {
         case .what: return "Add to your scene"
-        case .place: return "Place \(flow.kind.title.lowercased())"
-        case .action: return "How it arrives"
-        case .trigger: return "What switches it"
+        case .place: return "Aim at a floor or table"
+        case .action: return "Choose an action"
+        case .trigger: return "Choose a trigger"
         }
     }
 
@@ -170,8 +169,8 @@ private struct WhatStep: View {
     @State private var kind: ItemKind = .topHat
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: Tokens.Space.md) {
+        Form {
+            Section {
                 Picker("Kind", selection: $showsBackdrops) {
                     Text("Objects").tag(false)
                     Text("Backgrounds").tag(true)
@@ -187,22 +186,26 @@ private struct WhatStep: View {
                     .font(Tokens.Typo.caption)
                     .foregroundStyle(Tokens.Palette.ink2)
                     .fixedSize(horizontal: false, vertical: true)
-
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: Layout.trayChoiceWidth), spacing: Tokens.Space.sm)],
+            }
+            Section {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: Layout.trayChoiceWidth), spacing: Tokens.Space.sm, alignment: .top)],
                           spacing: Tokens.Space.sm) {
                     ForEach(showsBackdrops ? ItemKind.backdrops : ItemKind.objects) { choice in
                         KindTile(kind: choice, isSelected: choice == kind) { kind = choice }
                     }
                 }
                 .sensoryFeedback(Tokens.Haptic.select, trigger: kind)
+                .listRowBackground(Color.clear)
+                .listRowInsets(EdgeInsets())
             }
-            .padding(Tokens.Space.md)
         }
         .safeAreaInset(edge: .bottom) {
             Button(kind.isBackdrop ? "Add \(kind.title.lowercased())" : "Next: place it") { next() }
                 .primaryAction()
                 .padding(.horizontal, Tokens.Space.md)
-                .padding(.bottom, Tokens.Space.xs)
+                .padding(.vertical, Tokens.Space.xs)
+                .background(Tokens.Palette.sheet)
+                .overlay(alignment: .top) { Divider() }
         }
         .onAppear { kind = flow.kind; showsBackdrops = flow.kind.isBackdrop }
     }
@@ -265,15 +268,57 @@ private struct WhereStep: View {
     let update: (ItemFlow?) -> Void
     @Environment(StageStore.self) private var store
     @State private var placed = 0
+    @State private var switchError: String?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Tokens.Space.sm) {
-            Label(store.canPlace ? "The dot is on a surface." : "Aim the dot at a floor or table.",
+        if store.camera == .front { frontCamera } else { placing }
+    }
+
+    /// Objects are placed with the back camera, which maps the room.
+    private var frontCamera: some View {
+        Form {
+            Label("Switch to the back camera to place objects.", systemImage: "iphone.rear.camera")
+                .font(Tokens.Typo.body)
+                .foregroundStyle(Tokens.Palette.ink)
+                .fixedSize(horizontal: false, vertical: true)
+            if let switchError {
+                Label(switchError, systemImage: "exclamationmark.triangle")
+                    .font(Tokens.Typo.subhead)
+                    .foregroundStyle(Tokens.Palette.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .contentMargins(.top, Tokens.Space.xs, for: .scrollContent)
+        .safeAreaInset(edge: .bottom) {
+            Button {
+                switchError = nil
+                Task { switchError = await store.switchCamera(to: .back)?.message }
+            } label: {
+                HStack(spacing: Tokens.Space.sm) {
+                    if store.isSwitchingCamera { ProgressView() }
+                    Text(store.isSwitchingCamera ? "Switching. Keep the phone still." : "Switch to the back camera")
+                }
+                .frame(maxWidth: .infinity)
+            }
+            .primaryAction()
+            .disabled(store.isSwitchingCamera)
+            .padding(.horizontal, Tokens.Space.md)
+            .padding(.vertical, Tokens.Space.xs)
+            .background(Tokens.Palette.sheet)
+        }
+    }
+
+    private var placing: some View {
+        Form {
+            Label(store.canPlace ? "The dot is on a surface." : "Move until the dot sits on a floor or table.",
                   systemImage: store.canPlace ? "checkmark.circle" : "viewfinder")
                 .font(Tokens.Typo.body)
                 .foregroundStyle(Tokens.Palette.ink)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.updatesFrequently)
+        }
+        .contentMargins(.top, Tokens.Space.xs, for: .scrollContent)
+        .safeAreaInset(edge: .bottom) {
             Button {
                 place()
             } label: {
@@ -284,9 +329,10 @@ private struct WhereStep: View {
             .disabled(!store.canPlace)
             .sensoryFeedback(Tokens.Haptic.success, trigger: placed)
             .accessibilityHint(store.canPlace ? "Puts it where the dot is" : "Point the camera at a floor or table first")
+            .padding(.horizontal, Tokens.Space.md)
+            .padding(.vertical, Tokens.Space.xs)
+            .background(Tokens.Palette.sheet)
         }
-        .padding(.horizontal, Tokens.Space.md)
-        .frame(maxHeight: .infinity, alignment: .top)
     }
 
     private func place() {
@@ -330,7 +376,9 @@ private struct ActionStep: View {
                 }
                 .primaryAction()
                 .padding(.horizontal, Tokens.Space.md)
-                .padding(.bottom, Tokens.Space.xs)
+                .padding(.vertical, Tokens.Space.xs)
+                .background(Tokens.Palette.sheet)
+                .overlay(alignment: .top) { Divider() }
             }
         } else {
             ItemGone()
@@ -350,19 +398,37 @@ private struct TriggerStep: View {
     let flow: ItemFlow
     let close: () -> Void
     @Environment(StageStore.self) private var store
+    @Environment(WatchLink.self) private var watch
+    @Environment(HeadLink.self) private var head
 
     var body: some View {
         if let item = store.item(flow.itemID) {
+            let watchLive = [.live, .demo].contains(watch.status(at: .now))
+            let headLive = head.status(at: .now) == .live
             let leaders = store.possibleLeaders(for: item.id)
             Form {
-                Section("Apple Watch") {
+                Section {
                     ForEach([WristGesture.raise, .turn, .tap]) { gesture in
                         gestureRow(gesture, item)
                     }
+                } header: {
+                    Text("Apple Watch")
+                } footer: {
+                    if !watchLive {
+                        Label("Your Watch isn't connected. You can still choose these, and rehearse with the test buttons.",
+                              systemImage: "applewatch.slash")
+                    }
                 }
-                Section("AirPods") {
+                Section {
                     ForEach([WristGesture.nod, .shake]) { gesture in
                         gestureRow(gesture, item)
+                    }
+                } header: {
+                    Text("AirPods")
+                } footer: {
+                    if !headLive {
+                        Label("Your AirPods aren't connected. You can still choose these, and rehearse with the test buttons.",
+                              systemImage: "airpods")
                     }
                 }
                 Section {
@@ -419,7 +485,9 @@ private struct TriggerStep: View {
                 Button(flow.isEditing ? "Done" : "Add to scene") { close() }
                     .primaryAction()
                     .padding(.horizontal, Tokens.Space.md)
-                    .padding(.bottom, Tokens.Space.xs)
+                    .padding(.vertical, Tokens.Space.xs)
+                    .background(Tokens.Palette.sheet)
+                .overlay(alignment: .top) { Divider() }
             }
         } else {
             ItemGone()
@@ -456,7 +524,8 @@ private struct ChoiceRow: View {
             HStack(spacing: Tokens.Space.sm) {
                 Image(systemName: symbol)
                     .font(Tokens.Typo.headline)
-                    .foregroundStyle(isEnabled ? AnyShapeStyle(.tint) : AnyShapeStyle(Tokens.Palette.ink3))
+                    .foregroundStyle(isSelected ? AnyShapeStyle(.tint)
+                                     : AnyShapeStyle(isEnabled ? Tokens.Palette.ink : Tokens.Palette.ink3))
                     .frame(width: Tokens.Space.touch)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: Tokens.Space.xxs) {
