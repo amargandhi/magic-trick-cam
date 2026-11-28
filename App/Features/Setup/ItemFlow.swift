@@ -268,8 +268,47 @@ private struct WhereStep: View {
     let update: (ItemFlow?) -> Void
     @Environment(StageStore.self) private var store
     @State private var placed = 0
+    @State private var switchError: String?
 
     var body: some View {
+        if store.camera == .front { frontCamera } else { placing }
+    }
+
+    /// Objects are placed with the back camera, which maps the room.
+    private var frontCamera: some View {
+        Form {
+            Label("Switch to the back camera to place objects.", systemImage: "iphone.rear.camera")
+                .font(Tokens.Typo.body)
+                .foregroundStyle(Tokens.Palette.ink)
+                .fixedSize(horizontal: false, vertical: true)
+            if let switchError {
+                Label(switchError, systemImage: "exclamationmark.triangle")
+                    .font(Tokens.Typo.subhead)
+                    .foregroundStyle(Tokens.Palette.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .contentMargins(.top, Tokens.Space.xs, for: .scrollContent)
+        .safeAreaInset(edge: .bottom) {
+            Button {
+                switchError = nil
+                Task { switchError = await store.switchCamera(to: .back)?.message }
+            } label: {
+                HStack(spacing: Tokens.Space.sm) {
+                    if store.isSwitchingCamera { ProgressView() }
+                    Text(store.isSwitchingCamera ? "Switching. Keep the phone still." : "Switch to the back camera")
+                }
+                .frame(maxWidth: .infinity)
+            }
+            .primaryAction()
+            .disabled(store.isSwitchingCamera)
+            .padding(.horizontal, Tokens.Space.md)
+            .padding(.vertical, Tokens.Space.xs)
+            .background(Tokens.Palette.sheet)
+        }
+    }
+
+    private var placing: some View {
         Form {
             Label(store.canPlace ? "The dot is on a surface." : "Move until the dot sits on a floor or table.",
                   systemImage: store.canPlace ? "checkmark.circle" : "viewfinder")

@@ -25,6 +25,10 @@ struct SetupOverlay: View {
     /// The system's scheme, read outside the dark camera chrome, so primary buttons match the sheets.
     @Environment(\.colorScheme) private var systemScheme
     @State private var showsTests = false
+    /// The camera being switched to, while the switch panel replaces the controls.
+    @State private var cameraTarget: StageCamera?
+    @State private var cameraError: String?
+    @Environment(StageStore.self) private var store
 
     var body: some View {
         Group {
@@ -51,6 +55,8 @@ struct SetupOverlay: View {
         .padding(.vertical, Tokens.Space.xs)
         .cameraChrome()
         .animation(Tokens.Motion.curve(), value: showsTests)
+        .animation(Tokens.Motion.curve(), value: cameraTarget)
+        .animation(Tokens.Motion.curve(), value: cameraError)
     }
 
     private var strip: some View {
@@ -62,6 +68,12 @@ struct SetupOverlay: View {
             .padding(.horizontal, Tokens.Space.md)
             .cameraPanel(Capsule())
             Spacer(minLength: 0)
+            if step == .scene, cameraTarget == nil {
+                LiveCameraButton {
+                    cameraError = nil
+                    cameraTarget = store.camera == .back ? .front : .back
+                }
+            }
         }
     }
 
@@ -71,10 +83,27 @@ struct SetupOverlay: View {
         case .makeScene:
             MakeScenePanel(finish: finishScene, buttonScheme: systemScheme)
         case .scene:
-            VStack(spacing: Tokens.Space.sm) {
-                GestureReadout()
-                if showsTests { TestTriggers() }
-                ScenePanel(showsTests: $showsTests, addMore: addMore, edit: edit, perform: perform)
+            if let cameraTarget {
+                CameraSwitchPanel(target: cameraTarget, finished: { error in
+                    cameraError = error?.message
+                    self.cameraTarget = nil
+                }, cancel: { self.cameraTarget = nil })
+            } else {
+                VStack(spacing: Tokens.Space.sm) {
+                    if let cameraError {
+                        Label(cameraError, systemImage: "exclamationmark.triangle")
+                            .font(Tokens.Typo.subhead)
+                            .foregroundStyle(Tokens.Palette.ink)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(Tokens.Space.md)
+                            .cameraPanel(RoundedRectangle(cornerRadius: Tokens.Radius.glass))
+                            .onTapGesture { self.cameraError = nil }
+                    }
+                    GestureReadout()
+                    if showsTests { TestTriggers() }
+                    ScenePanel(showsTests: $showsTests, addMore: addMore, edit: edit, perform: perform)
+                }
             }
         }
     }
