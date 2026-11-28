@@ -27,6 +27,9 @@ final class SensorSession {
     private(set) var lastGestureDropped = false
     private(set) var isPhoneReachable = false
     private(set) var isRecordingMove = false
+    /// What the Watch last sent: true = start recording, false = stop, nil = nothing yet.
+    private(set) var lastPerformRequest: Bool?
+    private(set) var lastPerformDropped = false
     private(set) var moveCountdown: Int?
     private(set) var wristMoveTakes = 0
 
@@ -98,6 +101,16 @@ final class SensorSession {
     /// The on-screen button and the double-tap hand gesture. Works without the workout session, while the app is open.
     func tap() {
         fire(.tap)
+    }
+
+    /// Start recording or Stop on the iPhone's Perform screen, so the phone can face away on the back camera.
+    /// The iPhone does not report back, so the Watch shows only what it sent.
+    func requestPerformance(start: Bool) {
+        let sent = link.sendPerform(start: start)
+        isPhoneReachable = link.isReachable
+        lastPerformDropped = !sent
+        if sent { lastPerformRequest = start }
+        WKInterfaceDevice.current().play(sent ? (start ? .start : .stop) : .failure)
     }
 
     private func tearDown() {

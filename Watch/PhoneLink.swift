@@ -42,6 +42,16 @@ nonisolated final class PhoneLink: NSObject, WCSessionDelegate, @unchecked Senda
         }
     }
 
+    /// Asks the iPhone to start (true) or stop (false) recording a performance. Like a gesture, it goes now
+    /// or not at all: returns false (and drops it) when the iPhone isn't reachable.
+    @discardableResult
+    func sendPerform(start: Bool) -> Bool {
+        guard isReachable else { return false }
+        let value = start ? WatchMessage.performStart : WatchMessage.performStop
+        WCSession.default.sendMessage([WatchMessage.performKey: value], replyHandler: nil, errorHandler: nil)
+        return true
+    }
+
     func send(_ status: MoveStatus) {
         guard isReachable else { return }
         WCSession.default.sendMessage(MoveMessage.encode(status), replyHandler: nil, errorHandler: nil)
