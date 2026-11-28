@@ -31,6 +31,16 @@ nonisolated enum Layout {
     /// Width of the controls column in landscape on a phone (the stage keeps the rest).
     static let sidePanelWidth: CGFloat = 340
     static let gestureFlash: Double = 1.6
+    /// The camera-style record button: outer ring, inner red disc, ring width.
+    static let recordButton: CGFloat = 72
+    static let recordInner: CGFloat = 58
+    static let recordRing: CGFloat = 4
+    /// A prop in the setup strip (symbol tile with its name under it).
+    static let propTile: CGFloat = 60
+    /// The state dot beside a remote's icon in the status strip.
+    static let statusDot: CGFloat = 6
+    /// Where the chosen performing camera (back or front) is remembered.
+    static let performCameraKey = "performCamera"
     /// Cue delays: 0 to 3 seconds in half-second steps.
     static let maxCueDelay: Double = 3
     static let cueDelayStep: Double = 0.5
