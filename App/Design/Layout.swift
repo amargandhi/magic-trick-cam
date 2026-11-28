@@ -17,6 +17,21 @@ nonisolated enum Layout {
     static let dialStroke: CGFloat = 8
     /// Live sparklines on the Apple Watch screen.
     static let sparklineHeight: CGFloat = 64
+    /// A choice in the stage tray (symbol over title).
+    static let trayChoiceWidth: CGFloat = 84
+    /// Widest the setup controls get on a wide window, so they stay a phone-sized tray.
+    static let trayMaxWidth: CGFloat = 520
+    /// The recording dot while performing.
+    static let recordDot: CGFloat = 10
+    /// The 3-2-1 countdown disc.
+    static let countdownDisc: CGFloat = 120
+    /// Seconds between recording starting and the trick starting, to step into frame.
+    static let countdownSeconds = 5
+    /// How long the "heard a gesture" readout stays up, in seconds.
+    static let gestureFlash: Double = 1.6
+    /// Cue delays: 0 to 3 seconds in half-second steps.
+    static let maxCueDelay: Double = 3
+    static let cueDelayStep: Double = 0.5
 }
 
 extension View {
