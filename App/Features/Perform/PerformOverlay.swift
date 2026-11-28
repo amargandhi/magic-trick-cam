@@ -186,8 +186,13 @@ struct PerformOverlay: View {
                 .cameraPanel(RoundedRectangle(cornerRadius: Tokens.Radius.glass))
 
                 shutterRow(leading: {
-                    SecondaryCapsule(title: "Arm Watch", symbol: "applewatch") { arm() }
-                        .accessibilityHint("Starts recording now, then waits for Start on your Watch")
+                    // Only when the Watch can send Start; otherwise the on-screen shutter is the one way in.
+                    TimelineView(.periodic(from: .now, by: 1)) { context in
+                        if [.live, .demo].contains(watch.status(at: context.date)) {
+                            SecondaryCapsule(title: "Arm Watch", symbol: "applewatch") { arm() }
+                                .accessibilityHint("Starts recording now, then waits for Start on your Watch")
+                        }
+                    }
                 }, label: "Start", action: { start() })
             }
         }
