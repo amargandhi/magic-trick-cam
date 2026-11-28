@@ -7,7 +7,7 @@
 	<key>NSMicrophoneUsageDescription</key>
 	<string>The microphone records your voice with the video.</string>
 	<key>NSMotionUsageDescription</key>
-	<string>Motion keeps placed objects fixed in the room.</string>
+	<string>Head movement from your AirPods can switch items on and off: a nod or a shake.</string>
 	<key>AdaptyPublicKey</key>
 	<string>$(ADAPTY_PUBLIC_KEY)</string>
 	<key>UIApplicationSceneManifest</key>

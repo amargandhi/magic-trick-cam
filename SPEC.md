@@ -14,7 +14,7 @@ A camera for one-person magic tricks. You place virtual objects and backdrops in
 | Word | Meaning |
 |---|---|
 | Item | One placed object or backdrop |
-| Trigger | A wrist gesture from the Watch: Raise wrist, Turn wrist, Tap Watch |
+| Trigger | A gesture that switches items: Raise wrist, Turn wrist, Tap Watch (Apple Watch), Nod head, Shake head (AirPods) |
 | Cue | An item's rule: which trigger switches it, or which item it follows |
 | Link | "Follows another item, N seconds later" |
 | Ghost | A hidden item drawn faintly during setup |
@@ -36,6 +36,10 @@ Both motion triggers are worked out on the Watch from Core Motion at 50 Hz, and 
 | Raise wrist | The hand rises from below the elbow to at least 25° above level | The hand drops below 10° under level |
 | Turn wrist | The forearm rolls about 90° (75° or more within 0.6 s) | 0.8 s later |
 | Tap Watch | The button on the Watch, or the double-tap hand gesture | At once |
+| Nod head | AirPods: the head dips at least 12° and comes back within 0.8 s, with little sideways turn | 1 s later |
+| Shake head | AirPods: the head turns at least 15° one way then back past centre within 1 s, with little up-and-down | 1 s later |
+
+The two head triggers are the backup remote. They come from AirPods Pro (or any AirPods with head tracking) through `CMHeadphoneMotionManager` on the iPhone itself, so they need no Watch and no Watch app.
 
 Thresholds are constants in one place and the Watch shows the live angles, so they can be tuned on the wrist.
 
@@ -58,7 +62,7 @@ Thresholds are constants in one place and the Watch shows the live angles, so th
 Watch (Core Motion, workout session keeps it awake)
    │  gesture, sent at once over WatchConnectivity
    ▼
-WatchLink (iPhone) ──► StageStore.handle(gesture) ──► CueEngine ──► StageRendering (ARKit + RealityKit)
+WatchLink (iPhone) ──► StageStore.handle(gesture)      ◄── HeadLink (AirPods motion on the iPhone) ──► CueEngine ──► StageRendering (ARKit + RealityKit)
                               ▲
         Setup and perform screens read and edit the store
 ```
@@ -68,6 +72,7 @@ WatchLink (iPhone) ──► StageStore.handle(gesture) ──► CueEngine ─�
 | Contract: models, cue engine, store | `App/Features/Stage/StageModels.swift`, `Shared/SensorFrame.swift` (gesture names) | main |
 | AR stage: session, reticle, placing, objects, backdrops, ghosts, appear effect, simulator stand-in | `App/Features/Stage/AR/` | `stage` |
 | Watch triggers: gesture detection, sending, Watch screen, iPhone receiver | `Watch/`, `Shared/`, `App/Services/Watch/` | `watch` |
+| Head triggers: AirPods motion, nod and shake detection | `App/Services/Head/`, `Tests/HeadGesture*.swift` | `head` |
 | Screens: tray, cue editor, cues list, perform, record, root flow, engine tests | `App/Features/Setup/`, `App/Features/Perform/`, `App/RootView.swift`, `App/MagicTrickCamApp.swift`, `Tests/` | `screens` |
 
 ## Limits, stated plainly

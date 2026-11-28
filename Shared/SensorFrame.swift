@@ -25,19 +25,28 @@ nonisolated enum WristGesture: String, Codable, Sendable, CaseIterable, Identifi
     case turn
     /// The button on the Watch screen, or the double-tap hand gesture.
     case tap
+    /// A nod of the head, read from AirPods on the iPhone (no Watch needed).
+    case nod
+    /// A shake of the head, read from AirPods on the iPhone (no Watch needed).
+    case shake
     /// A sharp twist of the wrist (the original starter gesture; not offered as a trigger).
     case flick
 
     var id: String { rawValue }
 
     /// The gestures a person can pick as a trigger.
-    static var triggers: [WristGesture] { [.raise, .turn, .tap] }
+    static var triggers: [WristGesture] { [.raise, .turn, .tap, .nod, .shake] }
+
+    /// Where the gesture comes from, for grouping in the editor and for status.
+    var needsAirPods: Bool { self == .nod || self == .shake }
 
     var title: String {
         switch self {
         case .raise: "Raise wrist"
         case .turn: "Turn wrist"
         case .tap: "Tap Watch"
+        case .nod: "Nod head"
+        case .shake: "Shake head"
         case .flick: "Flick"
         }
     }
@@ -47,6 +56,8 @@ nonisolated enum WristGesture: String, Codable, Sendable, CaseIterable, Identifi
         case .raise: "hand.raised"
         case .turn: "arrow.triangle.2.circlepath"
         case .tap: "hand.tap"
+        case .nod: "arrow.up.and.down"
+        case .shake: "arrow.left.and.right"
         case .flick: "bolt"
         }
     }
