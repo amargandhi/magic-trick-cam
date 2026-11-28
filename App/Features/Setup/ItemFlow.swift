@@ -97,8 +97,8 @@ private struct ItemFlowStep: View {
         switch flow.step {
         case .what: return "Add to your scene"
         case .place: return "Aim at a floor or table"
-        case .action: return "How it arrives"
-        case .trigger: return "What switches it"
+        case .action: return "Choose an action"
+        case .trigger: return "Choose a trigger"
         }
     }
 
@@ -195,7 +195,8 @@ private struct WhatStep: View {
                     }
                 }
                 .sensoryFeedback(Tokens.Haptic.select, trigger: kind)
-                .padding(.vertical, Tokens.Space.xs)
+                .listRowBackground(Color.clear)
+                .listRowInsets(EdgeInsets())
             }
         }
         .safeAreaInset(edge: .bottom) {
@@ -484,7 +485,8 @@ private struct ChoiceRow: View {
             HStack(spacing: Tokens.Space.sm) {
                 Image(systemName: symbol)
                     .font(Tokens.Typo.headline)
-                    .foregroundStyle(isEnabled ? AnyShapeStyle(.tint) : AnyShapeStyle(Tokens.Palette.ink3))
+                    .foregroundStyle(isSelected ? AnyShapeStyle(.tint)
+                                     : AnyShapeStyle(isEnabled ? Tokens.Palette.ink : Tokens.Palette.ink3))
                     .frame(width: Tokens.Space.touch)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: Tokens.Space.xxs) {

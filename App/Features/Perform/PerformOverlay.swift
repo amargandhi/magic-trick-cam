@@ -189,8 +189,7 @@ struct PerformOverlay: View {
             // The red control sits where Perform was on the scene, outside the card.
             VStack(spacing: Tokens.Space.xxs) {
                 RecordButton(label: "Start recording",
-                             hint: "Recording starts, then a \(Layout.countdownSeconds)-second countdown",
-                             centreText: "\(Layout.countdownSeconds)s") { start() }
+                             hint: "Recording starts, then a \(Layout.countdownSeconds)-second countdown") { start() }
                 Text("Start recording")
                     .font(Tokens.Typo.headline)
                     .foregroundStyle(Tokens.Palette.ink)
