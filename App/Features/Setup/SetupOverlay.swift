@@ -121,27 +121,32 @@ private struct TestTriggers: View {
                     .transition(.opacity)
                     .accessibilityAddTraits(.updatesFrequently)
             }
-            HStack(spacing: Tokens.Space.xs) {
-                Text("Test")
-                    .font(Tokens.Typo.caption)
-                    .foregroundStyle(.secondary)
-                    .padding(.leading, Tokens.Space.sm)
-                    .accessibilityHidden(true)
-                ForEach(WristGesture.triggers) { gesture in
-                    Button {
-                        pendingTest = true
-                        store.handle(gesture)
-                    } label: {
-                        Label(shortTitle(gesture), systemImage: gesture.symbol)
-                            .font(Tokens.Typo.caption)
-                            .frame(minWidth: Tokens.Space.touch, minHeight: Tokens.Space.touch)
+            // Five triggers don't fit one row on a narrow phone, so the row scrolls sideways and never wraps.
+            ScrollView(.horizontal) {
+                HStack(spacing: Tokens.Space.sm) {
+                    Text("Test")
+                        .font(Tokens.Typo.caption)
+                        .foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
+                    ForEach(WristGesture.triggers) { gesture in
+                        Button {
+                            pendingTest = true
+                            store.handle(gesture)
+                        } label: {
+                            Label(shortTitle(gesture), systemImage: gesture.symbol)
+                                .font(Tokens.Typo.caption)
+                                .lineLimit(1)
+                                .fixedSize()
+                                .frame(minWidth: Tokens.Space.touch, minHeight: Tokens.Space.touch)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Test \(gesture.title)")
+                        .accessibilityHint("On-screen test button. Does what the real gesture does.")
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Test \(gesture.title)")
-                    .accessibilityHint("On-screen test button. Does what the Watch gesture does.")
                 }
+                .padding(.horizontal, Tokens.Space.md)
             }
-            .padding(.trailing, Tokens.Space.sm)
+            .scrollIndicators(.hidden)
             .glassEffect()
         }
         .animation(Tokens.Motion.resolved(Tokens.Motion.quick, reduceMotion: reduceMotion), value: flash?.text)

@@ -42,7 +42,7 @@ nonisolated enum ItemKind: String, Codable, Sendable, CaseIterable, Identifiable
     /// SF Symbol for the tray and lists.
     var symbol: String {
         switch self {
-        case .topHat: "hat.cap"
+        case .topHat: "hat.widebrim"
         case .crystalBall: "circle.circle"
         case .playingCard: "suit.spade"
         case .giftBox: "gift"

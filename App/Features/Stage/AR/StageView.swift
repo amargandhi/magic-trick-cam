@@ -14,7 +14,7 @@ struct StageView: View {
     var body: some View {
         StageContainer(renderer: StageRenderer.shared)
             .ignoresSafeArea()
-            .overlay(alignment: .top) {
+            .overlay(alignment: .center) {
                 #if targetEnvironment(simulator)
                 Text("Simulator stand-in, no camera")
                     .font(Tokens.Typo.caption)
@@ -22,7 +22,6 @@ struct StageView: View {
                     .padding(.horizontal, Tokens.Space.sm)
                     .padding(.vertical, Tokens.Space.xs)
                     .background(.black.opacity(0.55), in: Capsule())
-                    .padding(.top, Tokens.Space.sm)
                     .allowsHitTesting(false)
                 #endif
             }
