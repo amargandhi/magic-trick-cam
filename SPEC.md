@@ -72,7 +72,7 @@ WatchLink (iPhone) ──► StageStore.handle(gesture)      ◄── HeadLink 
 | Contract: models, cue engine, store | `App/Features/Stage/StageModels.swift`, `Shared/SensorFrame.swift` (gesture names) | main |
 | AR stage: session, reticle, placing, objects, backdrops, ghosts, appear effect, simulator stand-in | `App/Features/Stage/AR/` | `stage` |
 | Watch triggers: gesture detection, sending, Watch screen, iPhone receiver | `Watch/`, `Shared/`, `App/Services/Watch/` | `watch` |
-| Head triggers: AirPods motion, nod and shake detection | `App/Services/Head/`, `Tests/HeadGesture*.swift` | `head` |
+| Head triggers: AirPods motion, nod and shake detection | `App/Services/Head/`, `Tests/HeadGesture*.swift` | `airpods` |
 | Screens: tray, cue editor, cues list, perform, record, root flow, engine tests | `App/Features/Setup/`, `App/Features/Perform/`, `App/RootView.swift`, `App/MagicTrickCamApp.swift`, `Tests/` | `screens` |
 
 ## Limits, stated plainly
