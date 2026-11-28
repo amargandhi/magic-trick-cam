@@ -239,7 +239,7 @@ private struct WhatStep: View {
     }
 }
 
-/// A choice: a large symbol tile with its name under it. Selected: accent symbol, wash and ring.
+/// A choice: a large tile with the prop's picture and its name under it. Selected: accent wash and ring.
 struct KindTile: View {
     let kind: ItemKind
     let isSelected: Bool
@@ -249,11 +249,10 @@ struct KindTile: View {
     var body: some View {
         Button(action: action) {
             VStack(spacing: Tokens.Space.xs) {
-                Image(systemName: kind.symbol)
-                    .font(Tokens.Typo.title)
-                    .symbolVariant(isSelected ? .fill : .none)
-                    .foregroundStyle(isSelected ? AnyShapeStyle(accent.fill) : AnyShapeStyle(Tokens.Palette.ink))
-                    .frame(maxWidth: .infinity, minHeight: Layout.propTile)
+                PropPicture(kind: kind, isSelected: isSelected)
+                    .padding(Tokens.Space.xs)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: Layout.propTile)
                     .background(isSelected ? accent.soft : Tokens.Palette.sheet,
                                 in: RoundedRectangle(cornerRadius: Tokens.Radius.glass / 2))
                     .overlay {
@@ -291,7 +290,7 @@ private struct WhereStep: View {
     /// Objects are placed with the back camera, which maps the room.
     private var frontCamera: some View {
         Form {
-            Label("Switch to the back camera to place objects.", systemImage: "iphone.rear.camera")
+            Label("Camera: Front. Objects are placed with the back camera.", systemImage: "iphone.rear.camera")
                 .font(Tokens.Typo.body)
                 .foregroundStyle(Tokens.Palette.ink)
                 .fixedSize(horizontal: false, vertical: true)

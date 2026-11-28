@@ -129,11 +129,11 @@ struct PerformOverlay: View {
             .cameraPanel(Capsule())
             Spacer(minLength: 0)
             if phase == .ready, cameraTarget == nil {
-                LiveCameraButton(compact: true) {
+                LiveCameraButton {
                     cameraError = nil
                     cameraTarget = store.camera == .back ? .front : .back
                 }
-                CameraIconButton(symbol: "xmark", label: "Back to the scene") { leave() }
+                CameraIconButton(symbol: "xmark", label: "Close Perform") { leave() }
             }
         }
     }
@@ -170,13 +170,19 @@ struct PerformOverlay: View {
             VStack(spacing: Tokens.Space.lg) {
                 VStack(alignment: .leading, spacing: Tokens.Space.xs) {
                     Text(store.camera == .front ? "Prop the phone up, screen facing your stage."
-                         : "Prop the phone up, back camera facing your stage.")
+                         : "Prop the phone up, lenses facing your stage.")
                         .font(Tokens.Typo.subhead)
                         .fontWeight(.semibold)
                         .foregroundStyle(Tokens.Palette.ink)
                     Text("\(Layout.countdownSeconds)-second countdown. Tap the screen to stop.")
                         .font(Tokens.Typo.caption)
                         .foregroundStyle(Tokens.Palette.ink2)
+                    if store.supportsFrontCamera {
+                        // Said once, here, where the camera is chosen.
+                        Text("Back camera: place objects. Front camera: see yourself while you perform.")
+                            .font(Tokens.Typo.caption)
+                            .foregroundStyle(Tokens.Palette.ink2)
+                    }
                     notes
                 }
                 .fixedSize(horizontal: false, vertical: true)
@@ -357,7 +363,7 @@ struct PerformOverlay: View {
                     cameraTarget = store.camera == .back ? .front : .back
                 }
                 SecondaryCapsule(title: "Done", symbol: "checkmark", fills: true) { leave() }
-                    .accessibilityHint("Back to the scene")
+                    .accessibilityHint("Returns to the scene")
             }
         }
     }
@@ -377,7 +383,7 @@ struct PerformOverlay: View {
             HStack(spacing: Tokens.Space.sm) {
                 SecondaryCapsule(title: "Without recording", symbol: "play", fills: true) { start(recording: false) }
                 SecondaryCapsule(title: "Done", symbol: "checkmark", fills: true) { leave() }
-                    .accessibilityHint("Back to the scene")
+                    .accessibilityHint("Returns to the scene")
             }
         }
     }

@@ -269,9 +269,8 @@ private struct ItemChip: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: Tokens.Space.xs) {
-                Image(systemName: item.kind.symbol)
-                    .font(Tokens.Typo.headline)
-                    .accessibilityHidden(true)
+                PropPicture(kind: item.kind, symbolFont: Tokens.Typo.headline)
+                    .frame(width: Layout.propChip, height: Layout.propChip)
                 VStack(alignment: .leading, spacing: 0) {
                     Text(item.name).font(Tokens.Typo.subhead).fontWeight(.semibold)
                     Text(CueWords.rule(for: item, in: store)).font(Tokens.Typo.eyebrow)

@@ -80,16 +80,18 @@ struct CameraSwitchPanel: View {
 
     private var title: String {
         if isSwitching { return target == .front ? "Switching to the front camera" : "Switching to the back camera" }
-        return isTurned ? "Hold the phone still" : "Turn the phone round"
+        return isTurned ? "Hold the phone still" : "Turn the phone round so the screen faces your stage"
     }
 
     private var detail: String {
-        if isSwitching || isTurned { return "Keep the phone still." }
-        return "So the screen faces your stage. The front camera can only see what is on the screen side."
+        if isSwitching { return "Keep the phone still." }
+        if isTurned { return target == .front ? "The front camera comes on in a moment." : "The back camera comes on in a moment." }
+        return "The front camera sees what is on the screen side."
     }
 }
 
-/// The live camera as a compact control: which camera is on, and a tap to switch to the other one.
+/// The live camera as a compact control. It always names the camera that is on ("Camera: Back"), never
+/// the one a tap would switch to, and never "Back" on its own, which reads as "go back".
 struct LiveCameraButton: View {
     /// Icon only, like the Camera app's flip control, where the top bar is crowded.
     var compact = false
@@ -98,25 +100,27 @@ struct LiveCameraButton: View {
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: Tokens.Space.xs) {
+            HStack(spacing: compact ? Tokens.Space.xs : Tokens.Space.xxs) {
                 Image(systemName: "arrow.triangle.2.circlepath.camera")
-                    .font(Tokens.Typo.headline)
+                    .font(compact ? Tokens.Typo.headline : Tokens.Typo.subhead)
                 if !compact {
-                    Text("\(store.camera.title) camera")
+                    Text("Camera: \(store.camera.title)")
                         .font(Tokens.Typo.subhead)
                         .fontWeight(.semibold)
-                        .fixedSize()
+                        // Never clipped: beside the remotes the words tighten, then shrink a little.
+                        .lineLimit(1)
+                        .minimumScaleFactor(Layout.cameraNameMinScale)
                 }
             }
             .foregroundStyle(Tokens.Palette.ink)
-            .padding(.horizontal, compact ? 0 : Tokens.Space.md)
+            .padding(.horizontal, compact ? 0 : Tokens.Space.sm)
             .frame(minWidth: Tokens.Space.touch, minHeight: Tokens.Space.touch)
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
         .cameraPanel(Capsule())
         .disabled(store.isSwitchingCamera || (!store.supportsFrontCamera && store.camera == .back))
-        .accessibilityLabel("Camera: \(store.camera.title.lowercased())")
+        .accessibilityLabel("Camera: \(store.camera.title)")
         .accessibilityHint(store.supportsFrontCamera || store.camera == .front
                            ? "Switches to the \(store.camera == .back ? "front" : "back") camera"
                            : CameraSwitchError.unsupported.message)
