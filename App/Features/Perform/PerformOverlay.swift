@@ -133,15 +133,16 @@ struct PerformOverlay: View {
     }
 
     private var readyTopBar: some View {
+        // Same places as setup: remotes top-leading, and the way out top-trailing, like a camera's close.
         HStack(spacing: Tokens.Space.sm) {
-            CameraIconButton(symbol: "chevron.backward", label: "Back to setup") { leave() }
-            Spacer(minLength: 0)
             HStack(spacing: Tokens.Space.md) {
                 WatchIndicator()
                 AirPodsIndicator()
             }
             .padding(.horizontal, Tokens.Space.md)
             .glassEffect(in: Capsule())
+            Spacer(minLength: 0)
+            CameraIconButton(symbol: "xmark", label: "Back to the scene") { leave() }
         }
     }
 
@@ -170,7 +171,7 @@ struct PerformOverlay: View {
                     .accessibilityAddTraits(.updatesFrequently)
             }
 
-            Text("Recording starts first, then a \(Layout.countdownSeconds)-second countdown gives you time to step into frame. Tap the screen to stop.")
+            Text("A \(Layout.countdownSeconds)-second countdown, then perform. Tap the screen to stop.")
                 .font(Tokens.Typo.caption)
                 .foregroundStyle(Tokens.Palette.ink2)
                 .fixedSize(horizontal: false, vertical: true)
@@ -231,7 +232,7 @@ struct PerformOverlay: View {
                 store.setMode(.setup)
                 backToSetup()
             } label: {
-                Label("Back to setup anyway", systemImage: "slider.horizontal.3")
+                Label("Back to the scene anyway", systemImage: "slider.horizontal.3")
                     .font(Tokens.Typo.headline)
                     .frame(maxWidth: .infinity, minHeight: Tokens.Space.touch)
             }
@@ -286,7 +287,7 @@ struct PerformOverlay: View {
             .sensoryFeedback(Tokens.Haptic.success, trigger: url)
         } else {
             doneCard(title: "Performance finished.", message: Self.noVideoReason) {
-                Button("Retake", systemImage: "arrow.counterclockwise") { start() }
+                Button("Redo", systemImage: "arrow.counterclockwise") { start() }
                     .primaryAction()
             }
         }
@@ -294,7 +295,7 @@ struct PerformOverlay: View {
 
     private var retakeButton: some View {
         Button { start() } label: {
-            Label("Retake", systemImage: "arrow.counterclockwise")
+            Label("Redo", systemImage: "arrow.counterclockwise")
                 .font(Tokens.Typo.headline)
                 .frame(maxWidth: .infinity, minHeight: Tokens.Space.touch)
         }
@@ -338,7 +339,7 @@ struct PerformOverlay: View {
             action()
             if showsBack {
                 Button { leave() } label: {
-                    Label("Back to setup", systemImage: "slider.horizontal.3")
+                    Label("Back to the scene", systemImage: "slider.horizontal.3")
                         .font(Tokens.Typo.headline)
                         .frame(maxWidth: .infinity, minHeight: Tokens.Space.touch)
                 }
