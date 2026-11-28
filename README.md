@@ -1,12 +1,12 @@
 # Magic Trick Cam
 
-A camera for one-person magic tricks. Place virtual objects and backdrops in your real room, choose which wrist gesture switches each one on or off, prop the phone up, press record and perform. An Apple Watch on your wrist is the remote.
+A camera for one-person magic tricks. Place virtual objects in your real room, swap the whole background behind you, choose which wrist gesture switches each one on or off, prop the phone up, press record and perform. An Apple Watch on your wrist is the remote.
 
 **Status (28 Nov 2026):** built in one day at a hackathon and still in progress. Nothing here has run on a real iPhone or Apple Watch yet; see "What is and isn't tested" below.
 
 ## How it works
 
-1. **Set the stage.** Aim at a surface, pick an object or a backdrop, press Place. ARKit pins it to that spot in the room (LiDAR makes this instant and lets real things pass in front of it).
+1. **Set the stage.** Aim at a surface, pick an object, press Place. ARKit pins it to that spot in the room (LiDAR makes this instant and lets real things pass in front of it). Add a virtual background and it fills the frame behind you, like a video-call background, using ARKit people occlusion.
 2. **Set the cues.** For each item choose a trigger: Raise wrist, Turn wrist or Tap Watch. Or link it to another item so it follows a moment later.
 3. **Perform.** Press Perform, wait for the countdown, and do the trick. Each gesture switches its items on or off, with a tap on your wrist as it fires.
 

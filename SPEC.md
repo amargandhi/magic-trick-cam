@@ -9,7 +9,7 @@ iPhone 17 Pro Max: 440 by 956 points, LiDAR, with an Apple Watch and AirPods Pro
 ## The flow
 
 1. **Open.** The app opens straight on the camera. No tour.
-2. **Set the stage.** Aim the reticle at a surface, pick an object or a backdrop from the tray, press Place. Placed items show as ghosts so you can see where they are.
+2. **Set the stage.** Aim the reticle at a surface, pick an object from the tray, press Place. Placed objects show as ghosts so you can see where they are. Pick a virtual background and press Add: it fills the frame straight away so you can see it.
 3. **Set the cues.** Tap an item (in the room or in the Cues list). Choose what switches it: Raise wrist, Turn wrist or Tap Watch (Apple Watch), Nod head or Shake head (AirPods), or "with another item" (a link, with a delay). Choose whether it starts visible. Press Try it to rehearse.
 4. **Perform.** Press Perform, prop the phone up and press Start. Recording starts first (the system asks permission), then a 5-second countdown gives you time to step into frame. The controls and ghosts are gone. Each gesture gives one tap on the wrist as it fires. Tap the screen to finish, then save or share the video, or press Retake.
 
@@ -17,11 +17,11 @@ iPhone 17 Pro Max: 440 by 956 points, LiDAR, with an Apple Watch and AirPods Pro
 
 | Word | Meaning |
 |---|---|
-| Item | One placed object or backdrop |
+| Item | One placed object or virtual background |
 | Trigger | A gesture that switches items: Raise wrist, Turn wrist, Tap Watch (Apple Watch), Nod head, Shake head (AirPods) |
 | Cue | An item's rule: which trigger switches it, or which item it follows |
 | Link | "Follows another item, N seconds later" |
-| Ghost | A hidden item drawn faintly during setup |
+| Ghost | A hidden object drawn faintly during setup (backgrounds have no ghost) |
 
 ## Cue rules (version 1)
 
@@ -50,7 +50,7 @@ Thresholds are constants in one place and the Watch shows the live angles, so th
 ## What can be placed
 
 - **Objects:** top hat, crystal ball, playing card, gift box, balloon, "Ta-da" sign. All are built in code (no downloaded models).
-- **Backdrops:** stage curtain, night sky, spotlight, studio wall. A backdrop is a large upright panel placed behind the performer. People occlusion keeps the performer in front of it.
+- **Virtual backgrounds:** stage curtain, night sky, spotlight, studio wall. A background fills the whole frame behind you, like the virtual background in a video call, and a trigger switches it on or off. It is drawn with ARKit's own people occlusion (person segmentation with depth): the image sits far behind everything, and ARKit draws people in front of it. Placed objects also stay in front. Only one background shows at a time: switching one on switches the other off. A background needs no surface, so it is added, not placed, and it has no ghost.
 
 ## Effects
 

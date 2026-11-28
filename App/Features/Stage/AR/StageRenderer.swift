@@ -22,6 +22,8 @@ final class StageRenderer: NSObject, StageRendering {
         let content: Entity
         let highlight: Entity
         let kind: ItemKind
+        /// Backgrounds only: moved every frame so the image fills the frame, far behind everything else.
+        var mover: Entity?
         var visible = false
     }
 
@@ -40,11 +42,16 @@ final class StageRenderer: NSObject, StageRendering {
     private var reticle: Entity?
     private var updates: (any Cancellable)?
     private let ghostOpacity: Float = 0.35
+    /// How far away a virtual background is drawn, in metres: beyond the performer and every placed object,
+    /// so people (ARKit people occlusion) and objects always appear in front of it.
+    private let backgroundDistance: Float = 20
+    /// The background is drawn a little larger than the frame, so its edge never shows while the phone moves.
+    private let backgroundOverscan: Float = 1.15
 
     #if targetEnvironment(simulator)
     private var cameraPosition = SIMD3<Float>(0, 1.25, 2.7)
     private var objectSlot = 0
-    private var backdropSlot = 0
+    private var simulatorFloor: Entity?
     #else
     private var lastHit: ARRaycastResult?
     #endif
@@ -112,6 +119,7 @@ final class StageRenderer: NSObject, StageRendering {
         floorMaterial.roughness = 0.9
         let floor = ModelEntity(mesh: .generatePlane(width: 10, depth: 10), materials: [floorMaterial])
         world.addChild(floor)
+        simulatorFloor = floor
 
         let sun = DirectionalLight()
         sun.light.intensity = 3000
@@ -194,6 +202,7 @@ final class StageRenderer: NSObject, StageRendering {
         #if !targetEnvironment(simulator)
         updateReticle()
         #endif
+        layoutBackgrounds()
         for (id, var tween) in tweens {
             guard let item = placed[id] else { tweens[id] = nil; continue }
             tween.elapsed += dt
@@ -222,6 +231,7 @@ final class StageRenderer: NSObject, StageRendering {
     // MARK: StageRendering
 
     func place(_ item: StageItem) -> Bool {
+        if item.kind.isBackdrop { return placeBackground(item) }
         guard let (transform, onWall) = placementTransform(for: item.kind) else { return false }
         let anchor = AnchorEntity(world: transform)
         let content = Entity()
@@ -240,11 +250,86 @@ final class StageRenderer: NSObject, StageRendering {
         return true
     }
 
+    /// A virtual background needs no surface: it fills the whole frame behind the performer, like the
+    /// background in a video call. ARKit's people occlusion draws people in front of it.
+    private func placeBackground(_ item: StageItem) -> Bool {
+        let anchor = AnchorEntity(world: .zero)
+        let mover = Entity()
+        let content = Entity()
+        content.addChild(StageItemBuilder.model(for: item.kind))
+        mover.addChild(content)
+        anchor.addChild(mover)
+        anchor.name = item.id.uuidString
+        arView.scene.addAnchor(anchor)
+        placed[item.id] = Placed(anchor: anchor, content: content, highlight: Entity(), kind: item.kind, mover: mover)
+        applyState(item.id)
+        return true
+    }
+
+    /// Put every showing background square to the screen at `backgroundDistance`, sized to cover the frame
+    /// (aspect fill). Screen rays give the right answer in any orientation and with any lens.
+    private func layoutBackgrounds() {
+        guard placed.values.contains(where: { $0.mover != nil && $0.content.isEnabled }) else { return }
+        let bounds = arView.bounds
+        guard bounds.width > 0, bounds.height > 0,
+              let centreRay = arView.ray(through: CGPoint(x: bounds.midX, y: bounds.midY)),
+              let rightRay = arView.ray(through: CGPoint(x: bounds.maxX, y: bounds.midY)),
+              let topRay = arView.ray(through: CGPoint(x: bounds.midX, y: bounds.minY)) else { return }
+        let forward = simd_normalize(centreRay.direction)
+
+        func point(_ origin: SIMD3<Float>, _ direction: SIMD3<Float>, _ depth: Float) -> SIMD3<Float>? {
+            let along = simd_dot(direction, forward)
+            return along > 1e-4 ? origin + direction * (depth / along) : nil
+        }
+
+        var layer: Float = 0
+        for entry in placed.values {
+            guard let mover = entry.mover, entry.content.isEnabled else { continue }
+            let depth = backgroundDistance + layer * 0.05   // never two at exactly the same depth
+            layer += 1
+            guard let centre = point(centreRay.origin, centreRay.direction, depth),
+                  let right = point(rightRay.origin, rightRay.direction, depth),
+                  let top = point(topRay.origin, topRay.direction, depth) else { continue }
+            let halfRight = right - centre, halfUp = top - centre
+            let frameWidth = simd_length(halfRight) * 2 * backgroundOverscan
+            var height = simd_length(halfUp) * 2 * backgroundOverscan
+            guard frameWidth > 0, height > 0 else { continue }
+            // Aspect fill: the image keeps its shape and covers the frame.
+            if frameWidth / height > StageItemBuilder.backgroundAspect {
+                height = frameWidth / StageItemBuilder.backgroundAspect
+            }
+            let x = simd_normalize(halfRight), y = simd_normalize(halfUp)
+            let z = simd_normalize(simd_cross(x, y))   // towards the camera
+            let matrix = float4x4(columns: (
+                SIMD4<Float>(x * height, 0), SIMD4<Float>(y * height, 0), SIMD4<Float>(z * height, 0), SIMD4<Float>(centre, 1)
+            ))
+            mover.setTransformMatrix(matrix, relativeTo: nil)
+        }
+    }
+
+    /// The room mesh (LiDAR) would hide a far-away background behind the nearest wall, so room occlusion
+    /// is off while a background shows. People occlusion stays on throughout.
+    private func updateRoomOcclusion() {
+        let backgroundShowing = placed.values.contains { $0.mover != nil && $0.content.isEnabled }
+        #if targetEnvironment(simulator)
+        // The stand-in floor plays the part of the real room, which a background covers on a device.
+        simulatorFloor?.isEnabled = !backgroundShowing
+        #else
+        guard ARWorldTrackingConfiguration.supportsSceneReconstruction(.mesh) else { return }
+        if backgroundShowing {
+            arView.environment.sceneUnderstanding.options.remove(.occlusion)
+        } else {
+            arView.environment.sceneUnderstanding.options.insert(.occlusion)
+        }
+        #endif
+    }
+
     func remove(_ id: UUID) {
         tweens[id] = nil
         placed[id]?.anchor.removeFromParent()
         placed[id] = nil
         if selection == id { selection = nil }
+        updateRoomOcclusion()
     }
 
     func setVisible(_ visible: Bool, for item: StageItem, animated: Bool) {
@@ -257,6 +342,18 @@ final class StageRenderer: NSObject, StageRendering {
             return
         }
         let content = entry.content
+        if entry.mover != nil {
+            // A background fades: a full-frame image popping in at scale would look wrong.
+            if visible {
+                content.isEnabled = true
+                setOpacity(0, on: content)
+                tweens[item.id] = Tween(kind: .fadeIn(from: 0), duration: 0.35) { [weak self] in self?.applyState(item.id) }
+                updateRoomOcclusion()
+            } else {
+                tweens[item.id] = Tween(kind: .fadeOut(to: 0), duration: 0.3) { [weak self] in self?.applyState(item.id) }
+            }
+            return
+        }
         let reduceMotion = UIAccessibility.isReduceMotionEnabled
         if visible {
             content.isEnabled = true
@@ -300,6 +397,13 @@ final class StageRenderer: NSObject, StageRendering {
     private func applyState(_ id: UUID) {
         guard let entry = placed[id] else { return }
         entry.content.scale = .one
+        if entry.mover != nil {
+            // A background has no ghost: hidden means not drawn, in setup as well as in a performance.
+            entry.content.isEnabled = entry.visible
+            setOpacity(1, on: entry.content)
+            updateRoomOcclusion()
+            return
+        }
         switch mode {
         case .setup:
             entry.content.isEnabled = true
@@ -326,12 +430,6 @@ final class StageRenderer: NSObject, StageRendering {
 
     private func makeHighlight(for kind: ItemKind, onWall: Bool) -> Entity {
         let material = UnlitMaterial(color: UIColor(red: 1, green: 0.8, blue: 0.2, alpha: 1))
-        if kind.isBackdrop {
-            let size = StageItemBuilder.backdropSize
-            let bar = ModelEntity(mesh: .generateBox(width: size.x, height: 0.025, depth: 0.025, cornerRadius: 0.01), materials: [material])
-            bar.position = [0, 0.0125, 0.03]
-            return bar
-        }
         let radius = StageItemBuilder.footprint(for: kind)
         guard let mesh = StageItemBuilder.ringMesh(inner: radius - 0.012, outer: radius) else { return Entity() }
         let ring = ModelEntity(mesh: mesh, materials: [material])
@@ -344,15 +442,9 @@ final class StageRenderer: NSObject, StageRendering {
     /// World transform for a new item and whether it sits flush on a wall. Nil when there is no surface.
     private func placementTransform(for kind: ItemKind) -> (float4x4, Bool)? {
         #if targetEnvironment(simulator)
-        let position: SIMD3<Float>
-        if kind.isBackdrop {
-            position = [0, 0, -1.4 + Float(backdropSlot % 4) * 0.02]
-            backdropSlot += 1
-        } else {
-            let column = objectSlot % 3, row = objectSlot / 3
-            position = [Float(column - 1) * 0.5, 0, 0.25 - Float(row % 3) * 0.55]
-            objectSlot += 1
-        }
+        let column = objectSlot % 3, row = objectSlot / 3
+        let position: SIMD3<Float> = [Float(column - 1) * 0.5, 0, 0.25 - Float(row % 3) * 0.55]
+        objectSlot += 1
         return (Self.transform(at: position, facing: cameraPosition), false)
         #else
         guard let hit = lastHit ?? raycastFromCentre() else { return nil }
@@ -360,15 +452,7 @@ final class StageRenderer: NSObject, StageRendering {
         let point = SIMD3<Float>(m.columns.3.x, m.columns.3.y, m.columns.3.z)
         let camera = arView.cameraTransform.translation
         let normal = SIMD3<Float>(m.columns.1.x, m.columns.1.y, m.columns.1.z)
-        let isWall = abs(normal.y) < 0.5
-        if kind.isBackdrop && isWall {
-            // Flush to the wall, 2 cm off it, facing out along the wall's normal (towards the camera).
-            var out = SIMD3<Float>(normal.x, 0, normal.z)
-            if simd_dot(out, camera - point) < 0 { out = -out }
-            out = simd_normalize(out)
-            let position = point + out * 0.02
-            return (Self.transform(at: position, facing: position + out), true)
-        }
+        _ = normal
         return (Self.transform(at: point, facing: camera), false)
         #endif
     }

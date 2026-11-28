@@ -1,7 +1,7 @@
 //  StageItemBuilder.swift
 //  Every stage item, built in code: RealityKit mesh generators, simple and physically based materials,
 //  and backdrop textures drawn as CGImages. No downloaded or bundled models.
-//  Each model's origin is the point where it rests: the floor under an object, the bottom edge of a backdrop.
+//  An object's origin is the point where it rests on the floor. A background is centred on its origin.
 //  Models face +Z, so turning the anchor towards the camera turns the item's front to the camera.
 
 import CoreGraphics
@@ -9,8 +9,9 @@ import RealityKit
 import UIKit
 
 enum StageItemBuilder {
-    /// Backdrop panel size in metres.
-    static let backdropSize = SIMD2<Float>(3.0, 2.2)
+    /// Width over height of every background image. The background model is this wide and 1 high, centred on
+    /// its origin; the renderer scales it to fill the frame.
+    static let backgroundAspect: Float = 1024.0 / 752.0
 
     static func model(for kind: ItemKind) -> Entity {
         switch kind {
@@ -186,8 +187,7 @@ enum StageItemBuilder {
         case .spotlight: spotlightImage()
         default: studioImage()
         }
-        if let panel = texturedPlane(backdropSize, image: image, lit: false) {
-            panel.position.y = backdropSize.y / 2
+        if let panel = texturedPlane([backgroundAspect, 1], image: image, lit: false) {
             root.addChild(panel)
         }
         return root

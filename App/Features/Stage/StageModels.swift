@@ -10,7 +10,8 @@ import Observation
 
 // MARK: What can be placed
 
-/// Everything in the tray. Objects sit on a surface; backdrops are large upright panels behind the performer.
+/// Everything in the tray. Objects sit on a surface; backgrounds fill the whole frame behind the performer,
+/// like the virtual background in a video call (the cases keep the name "backdrop" in code).
 nonisolated enum ItemKind: String, Codable, Sendable, CaseIterable, Identifiable {
     case topHat, crystalBall, playingCard, giftBox, balloon, tadaSign
     case curtain, starfield, spotlight, studio
@@ -163,7 +164,8 @@ nonisolated enum StageMode: Sendable, Equatable {
 /// The AR stage. One instance lives for the whole app run, under both the setup and the perform screens,
 /// because closing the AR session loses every placed item.
 protocol StageRendering: AnyObject {
-    /// Put the item where the reticle is. Returns false when the reticle is not on a surface.
+    /// Put an object where the reticle is (false when the reticle is not on a surface). A background needs
+    /// no surface and always succeeds.
     func place(_ item: StageItem) -> Bool
     func remove(_ id: UUID)
     /// Show or hide with the item's effect. `animated: false` is used when a performance resets.
@@ -223,6 +225,8 @@ final class StageStore {
         guard let renderer, renderer.place(item) else { return nil }
         items.append(item)
         renderer.setVisible(false, for: item, animated: false)
+        // A background has no ghost, so show it straight away: otherwise adding one would change nothing on screen.
+        if kind.isBackdrop { run([CueChange(itemID: item.id, visible: true, delay: 0)]) }
         selection = item.id
         return item
     }
@@ -314,5 +318,12 @@ final class StageStore {
         guard let item = item(change.itemID) else { return }
         if change.visible { visible.insert(item.id) } else { visible.remove(item.id) }
         renderer?.setVisible(change.visible, for: item, animated: true)
+        // Only one virtual background at a time: showing one hides whichever was showing.
+        if change.visible, item.kind.isBackdrop {
+            for other in items where other.kind.isBackdrop && other.id != item.id && visible.contains(other.id) {
+                visible.remove(other.id)
+                renderer?.setVisible(false, for: other, animated: true)
+            }
+        }
     }
 }

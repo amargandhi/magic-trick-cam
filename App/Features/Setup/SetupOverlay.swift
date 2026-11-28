@@ -224,7 +224,7 @@ private struct Tray: View {
             VStack(spacing: Tokens.Space.sm) {
                 Picker("Kind", selection: $showsBackdrops) {
                     Text("Objects").tag(false)
-                    Text("Backdrops").tag(true)
+                    Text("Backgrounds").tag(true)
                 }
                 .pickerStyle(.segmented)
                 .onChange(of: showsBackdrops) { _, backdrops in
@@ -257,12 +257,14 @@ private struct Tray: View {
                 Button {
                     if store.add(kind) != nil { placed += 1 }
                 } label: {
-                    Text(store.canPlace ? "Place \(kind.title.lowercased())" : "Aim at a surface")
+                    Text(kind.isBackdrop ? "Add \(kind.title.lowercased())"
+                         : store.canPlace ? "Place \(kind.title.lowercased())" : "Aim at a surface")
                 }
                 .primaryAction()
-                .disabled(!store.canPlace)
+                .disabled(!kind.isBackdrop && !store.canPlace)
                 .sensoryFeedback(Tokens.Haptic.success, trigger: placed)
-                .accessibilityHint(store.canPlace ? "Puts it where the reticle is" : "Point the camera at a floor or table")
+                .accessibilityHint(kind.isBackdrop ? "Fills the frame behind you, like a video-call background"
+                                   : store.canPlace ? "Puts it where the reticle is" : "Point the camera at a floor or table")
             }
         }
     }
