@@ -8,7 +8,7 @@ import SwiftUI
 extension LaunchScreen {
     static let stage: LaunchScreen = "stage"
     static let perform: LaunchScreen = "perform"
-    /// The stage with one sample item placed and its cue editor open.
+    /// The scene with one sample item placed and its edit steps open.
     static let cueEditor: LaunchScreen = "cue-editor"
     /// The stage with sample items and the Cues list open.
     static let cues: LaunchScreen = "cues"
@@ -16,67 +16,66 @@ extension LaunchScreen {
     static let performStarting: LaunchScreen = "perform-starting"
     /// Perform, on the finished screen with a sample video (the Simulator can't record a real one).
     static let performFinished: LaunchScreen = "perform-finished"
+    /// The scene with sample items, ready to add more or perform.
+    static let scene: LaunchScreen = "scene"
+    /// The add flow at each of its four steps.
+    static let addWhat: LaunchScreen = "add-what"
+    static let addWhere: LaunchScreen = "add-where"
+    static let addAction: LaunchScreen = "add-action"
+    static let addTrigger: LaunchScreen = "add-trigger"
     /// Perform, frozen on "Switching to the front camera".
     static let performSwitching: LaunchScreen = "perform-switching"
 }
 
-/// Which sheet is up over the setup controls.
-enum SetupSheet: Identifiable, Equatable {
-    case cues
-    case editor(UUID)
-
-    var id: String {
-        switch self {
-        case .cues: "cues"
-        case .editor(let id): id.uuidString
-        }
-    }
+/// The three stages of the app, in order: make the scene, add to it, perform.
+enum AppStage: Equatable {
+    case makeScene
+    case scene
+    case perform
 }
 
 struct StageScreen: View {
     @Environment(StageStore.self) private var store
-    @State private var performing = false
+    @State private var stage: AppStage = .makeScene
     @State private var performPhase: PerformOverlay.Phase = .ready
-    @State private var sheet: SetupSheet?
+    @State private var flow: ItemFlow?
 
     var body: some View {
         ZStack {
             StageView(store: store)
                 .ignoresSafeArea()
 
-            if performing {
-                PerformOverlay(initialPhase: performPhase) { performing = false; performPhase = .ready }
+            switch stage {
+            case .perform:
+                PerformOverlay(initialPhase: performPhase) { stage = .scene; performPhase = .ready }
                     .transition(.opacity)
-            } else {
-                SetupOverlay(sheet: $sheet, perform: { performing = true })
-                    .transition(.opacity)
+            case .makeScene, .scene:
+                SetupOverlay(
+                    step: stage == .makeScene ? .makeScene : .scene,
+                    finishScene: { stage = .scene; flow = .add },
+                    addMore: { flow = .add },
+                    edit: { flow = .edit($0) },
+                    perform: { flow = nil; stage = .perform }
+                )
+                .transition(.opacity)
             }
 
             CameraAccessNotice()
         }
-        .animation(Tokens.Motion.curve(), value: performing)
-        .sheet(item: $sheet, onDismiss: { store.selection = nil }) { sheet in
-            switch sheet {
-            case .cues: CuesSheet()
-            case .editor(let id):
-                NavigationStack {
-                    CueEditor(itemID: id)
-                        .toolbar {
-                            ToolbarItem(placement: .confirmationAction) {
-                                Button("Done") { self.sheet = nil }
-                            }
-                        }
-                }
-                .presentationDetents([.medium, .large])
-                // Opaque, so the camera chrome and the stage never bleed through the chips.
-                .presentationBackground(Tokens.Palette.sheet)
-            }
+        .animation(Tokens.Motion.curve(), value: stage)
+        .sheet(item: $flow, onDismiss: { store.selection = nil }) { _ in
+            ItemFlowSheet(flow: $flow)
         }
         .onChange(of: store.selection) { _, id in
-            // The person tapped an item in the room, or just placed one: open its editor.
-            if let id, sheet == nil, !performing { sheet = .editor(id) }
+            // The person tapped an item in the room: open its steps to edit it.
+            if let id, flow == nil, stage == .scene, let item = store.item(id) { flow = .edit(item) }
         }
         .renderSignal(.stage)
+        .renderSignal(.scene)
+        .renderSignal(.addWhat)
+        .renderSignal(.addWhere)
+        .renderSignal(.addAction)
+        .renderSignal(.addTrigger)
         .renderSignal(.perform)
         .renderSignal(.cueEditor)
         .renderSignal(.cues)
@@ -86,32 +85,45 @@ struct StageScreen: View {
         .task { openRequestedScreen() }
     }
 
-    /// Debug routes for ./scripts/check.sh.
+    /// Debug routes for ./scripts/check.sh. Each fakes a mapped room, since the Simulator has no camera.
     private func openRequestedScreen() {
-        switch LaunchScreen.requested {
+        let requested = LaunchScreen.requested
+        switch requested {
         case .perform?:
-            performing = true
+            stage = .perform
         case .performStarting?:
             performPhase = .starting
-            performing = true
+            stage = .perform
         case .performSwitching?:
             performPhase = .switching("Switching to the front camera. Keep the phone still.")
-            performing = true
+            stage = .perform
         case .performFinished?:
             performPhase = .finished(URL.temporaryDirectory.appending(path: "Sample magic trick.mp4"))
-            performing = true
-        case .cueEditor?:
+            stage = .perform
+        case .scene?, .cues?, .cueEditor?, .addWhat?, .addWhere?, .addAction?, .addTrigger?:
             // Let the stage attach its renderer first.
-            DispatchQueue.main.async { store.add(.topHat) }
-        case .cues?:
             DispatchQueue.main.async {
-                if let hat = store.add(.topHat), var ball = store.add(.crystalBall) {
-                    ball.start = .follows(hat.id, delay: 0.5)
-                    store.update(ball)
+                store.scan = .ready
+                stage = .scene
+                switch requested {
+                case .addWhat?: flow = .add
+                case .addWhere?:
+                    store.canPlace = true
+                    flow = ItemFlow(step: .place, kind: .topHat)
+                case .addAction?, .addTrigger?:
+                    if let hat = store.add(.topHat) {
+                        flow = ItemFlow(step: requested == .addAction ? .action : .trigger, kind: .topHat, itemID: hat.id)
+                    }
+                case .cueEditor?:
+                    if let hat = store.add(.topHat) { store.selection = nil; flow = .edit(hat) }
+                default:
+                    if let hat = store.add(.topHat), var ball = store.add(.crystalBall) {
+                        ball.start = .follows(hat.id, delay: 0.5)
+                        store.update(ball)
+                    }
+                    store.add(.curtain)
+                    store.selection = nil
                 }
-                store.add(.curtain)
-                store.selection = nil
-                sheet = .cues
             }
         default:
             break

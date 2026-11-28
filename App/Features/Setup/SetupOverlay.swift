@@ -1,300 +1,258 @@
 //  SetupOverlay.swift
-//  The setup controls over the live stage, laid out like a pro camera app: a slim status strip at the top
-//  (remotes, cue count, which camera will perform) and the controls at the bottom edge (Objects or
-//  Backgrounds, the prop strip, Place, and the red record button that enters Perform). The centre stays clear:
-//  the stage is the content. In landscape the controls move to a column at the trailing edge.
+//  The controls over the live stage before a performance, in two states:
+//    Make scene: coach the person to move the phone round their stage until the room is mapped, then Finish.
+//    Scene: what is placed (tap to edit), and two clear choices, Add more and Perform (the red record control).
+//  Remotes sit in a slim strip at the top; the controls sit at the bottom edge, or in a trailing column in
+//  landscape, so the middle of the stage (where the reticle is) stays clear.
 
 import SwiftUI
 
+enum SetupStep: Equatable {
+    case makeScene
+    case scene
+}
+
 struct SetupOverlay: View {
-    @Binding var sheet: SetupSheet?
+    let step: SetupStep
+    let finishScene: () -> Void
+    let addMore: () -> Void
+    let edit: (StageItem) -> Void
     let perform: () -> Void
 
     @Environment(\.verticalSizeClass) private var verticalSizeClass
-    /// Held here, not in the controls: portrait and landscape build separate views, so a rotation would reset them.
-    @State private var showsBackdrops = false
-    @State private var kind: ItemKind = .topHat
     @State private var showsTests = false
 
     var body: some View {
         Group {
             if verticalSizeClass == .compact {
-                // Landscape on a phone: the status strip top-leading, the controls in a trailing column.
                 HStack(alignment: .top, spacing: Tokens.Space.md) {
-                    StatusStrip(showCues: { sheet = .cues })
-                        .fixedSize()
+                    strip.fixedSize()
                     Spacer(minLength: 0)
-                    ScrollView(.vertical) {
-                        controls
-                    }
-                    .scrollIndicators(.hidden)
-                    .defaultScrollAnchor(.bottom)
-                    .scrollBounceBehavior(.basedOnSize)
-                    .frame(width: Layout.sidePanelWidth)
+                    ScrollView(.vertical) { controls }
+                        .scrollIndicators(.hidden)
+                        .defaultScrollAnchor(.bottom)
+                        .scrollBounceBehavior(.basedOnSize)
+                        .frame(width: Layout.sidePanelWidth)
                 }
-                .padding(.horizontal, Tokens.Space.md)
-                .padding(.vertical, Tokens.Space.xs)
             } else {
                 VStack(spacing: Tokens.Space.sm) {
-                    StatusStrip(showCues: { sheet = .cues })
+                    strip
                     Spacer(minLength: Tokens.Space.lg)
                     controls
                 }
                 .frame(maxWidth: Layout.trayMaxWidth)
-                .padding(.horizontal, Tokens.Space.md)
-                .padding(.vertical, Tokens.Space.xs)
             }
         }
+        .padding(.horizontal, Tokens.Space.md)
+        .padding(.vertical, Tokens.Space.xs)
         .cameraChrome()
+        .animation(Tokens.Motion.curve(), value: showsTests)
     }
 
+    private var strip: some View {
+        HStack(spacing: Tokens.Space.sm) {
+            HStack(spacing: Tokens.Space.md) {
+                WatchIndicator()
+                AirPodsIndicator()
+            }
+            .padding(.horizontal, Tokens.Space.md)
+            .glassEffect(in: Capsule())
+            Spacer(minLength: 0)
+            if step == .scene {
+                CameraIconButton(symbol: showsTests ? "hand.tap.fill" : "hand.tap",
+                                 label: showsTests ? "Hide test triggers" : "Show test triggers",
+                                 isOn: showsTests) { showsTests.toggle() }
+                    .accessibilityHint("On-screen stand-ins for the Watch and AirPods gestures")
+            }
+        }
+    }
+
+    @ViewBuilder
     private var controls: some View {
-        VStack(spacing: Tokens.Space.sm) {
-            GestureReadout()
-            if showsTests { TestTriggers() }
-            ControlPanel(showsBackdrops: $showsBackdrops, kind: $kind, showsTests: $showsTests, perform: perform)
+        switch step {
+        case .makeScene:
+            MakeScenePanel(finish: finishScene)
+        case .scene:
+            VStack(spacing: Tokens.Space.sm) {
+                GestureReadout()
+                if showsTests { TestTriggers() }
+                ScenePanel(addMore: addMore, edit: edit, perform: perform)
+            }
         }
     }
 }
 
-// MARK: Status strip
+// MARK: Make scene
 
-/// Remotes on the leading side; the cue count and the performing camera on the trailing side.
-private struct StatusStrip: View {
-    let showCues: () -> Void
+private struct MakeScenePanel: View {
+    let finish: () -> Void
     @Environment(StageStore.self) private var store
-    @AppStorage(Layout.performCameraKey) private var performCamera: StageCamera = .back
-    @State private var flipNote: String?
+    @State private var patienceOver = false
 
     var body: some View {
-        VStack(alignment: .trailing, spacing: Tokens.Space.xs) {
+        VStack(alignment: .leading, spacing: Tokens.Space.sm) {
             HStack(spacing: Tokens.Space.sm) {
-                HStack(spacing: Tokens.Space.md) {
-                    WatchIndicator()
-                    AirPodsIndicator()
+                if store.scan == .ready {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(Tokens.Typo.title)
+                        .foregroundStyle(Tokens.Palette.positive)
+                        .accessibilityHidden(true)
+                } else {
+                    ProgressView().accessibilityHidden(true)
                 }
-                .padding(.horizontal, Tokens.Space.md)
-                .glassEffect(in: Capsule())
-
-                Spacer(minLength: 0)
-
-                Button(action: showCues) {
-                    HStack(spacing: Tokens.Space.xxs) {
-                        Image(systemName: "list.bullet")
-                        Text("\(store.items.count)").font(Tokens.Typo.dataSmall)
-                    }
-                    .font(Tokens.Typo.subhead)
+                Text(Self.words(store.scan))
+                    .font(Tokens.Typo.title)
                     .foregroundStyle(Tokens.Palette.ink)
-                    .padding(.horizontal, Tokens.Space.sm)
-                    .frame(minWidth: Tokens.Space.touch, minHeight: Tokens.Space.touch)
-                    .contentShape(Capsule())
-                }
-                .buttonStyle(.plain)
-                .glassEffect(in: Capsule())
-                .accessibilityLabel("Cues, \(store.items.count) \(store.items.count == 1 ? "item" : "items")")
-
-                Button(action: flip) {
-                    HStack(spacing: Tokens.Space.xxs) {
-                        Image(systemName: "arrow.triangle.2.circlepath.camera")
-                        Text(performCamera.title).font(Tokens.Typo.eyebrow).fixedSize()
-                    }
-                    .font(Tokens.Typo.subhead)
-                    .foregroundStyle(Tokens.Palette.ink)
-                    .padding(.horizontal, Tokens.Space.sm)
-                    .frame(minWidth: Tokens.Space.touch, minHeight: Tokens.Space.touch)
-                    .contentShape(Capsule())
-                }
-                .buttonStyle(.plain)
-                .glassEffect(in: Capsule())
-                .sensoryFeedback(Tokens.Haptic.select, trigger: performCamera)
-                .accessibilityLabel("Perform with the \(performCamera.title.lowercased()) camera")
-                .accessibilityHint("Switches between the back and front camera for the performance")
-            }
-
-            if let flipNote {
-                Text(flipNote)
-                    .font(Tokens.Typo.caption)
-                    .foregroundStyle(Tokens.Palette.ink)
-                    .multilineTextAlignment(.trailing)
                     .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, Tokens.Space.sm)
-                    .padding(.vertical, Tokens.Space.xs)
-                    .glassEffect(in: RoundedRectangle(cornerRadius: Tokens.Radius.glass))
-                    .transition(.opacity)
+                    .accessibilityAddTraits(.updatesFrequently)
+            }
+            ScanMeter(scan: store.scan)
+            Text("Sweep the camera slowly across the floor and any tables where your props will go.")
+                .font(Tokens.Typo.body)
+                .foregroundStyle(Tokens.Palette.ink2)
+                .fixedSize(horizontal: false, vertical: true)
+
+            Button("Finish scene", systemImage: "checkmark") { finish() }
+                .primaryAction()
+                .disabled(store.scan != .ready)
+                .accessibilityHint(store.scan == .ready ? "Goes on to adding objects and backgrounds"
+                                   : "Available once the scene is ready")
+            if store.scan != .ready, patienceOver {
+                Button("Continue anyway") { finish() }
+                    .font(Tokens.Typo.headline)
+                    .frame(maxWidth: .infinity, minHeight: Tokens.Space.touch)
+                    .accessibilityHint("Placing may be less accurate until the room is mapped")
             }
         }
-        .animation(Tokens.Motion.curve(), value: flipNote)
-        .onAppear {
-            if !store.supportsFrontCamera { performCamera = .back }
+        .padding(Tokens.Space.md)
+        .glassEffect(in: RoundedRectangle(cornerRadius: Tokens.Radius.glass))
+        .animation(Tokens.Motion.curve(), value: store.scan)
+        .animation(Tokens.Motion.curve(), value: patienceOver)
+        .sensoryFeedback(Tokens.Haptic.success, trigger: store.scan == .ready)
+        .task {
+            try? await Task.sleep(for: .seconds(Layout.scanPatience))
+            patienceOver = true
         }
     }
 
-    private func flip() {
-        guard store.supportsFrontCamera else {
-            performCamera = .back
-            flipNote = CameraSwitchError.unsupported.message
-            Task {
-                try? await Task.sleep(for: .seconds(Layout.gestureFlash * 2))
-                flipNote = nil
-            }
-            return
+    static func words(_ scan: StageScan) -> String {
+        switch scan {
+        case .starting: "Starting the camera"
+        case .moreNeeded: "Move the phone slowly around your stage"
+        case .ready: "Scene ready"
         }
-        performCamera = performCamera == .back ? .front : .back
     }
 }
 
-// MARK: Bottom controls
+/// Three bars for the three scan states, filled up to the current one; the words above say the same.
+private struct ScanMeter: View {
+    let scan: StageScan
+    @Environment(\.kitAccent) private var accent
 
-private struct ControlPanel: View {
-    @Binding var showsBackdrops: Bool
-    @Binding var kind: ItemKind
-    @Binding var showsTests: Bool
+    var body: some View {
+        let level = switch scan { case .starting: 1; case .moreNeeded: 2; case .ready: 3 }
+        HStack(spacing: Tokens.Space.xxs) {
+            ForEach(1...3, id: \.self) { bar in
+                Capsule()
+                    .fill(bar <= level ? (scan == .ready ? Tokens.Palette.positive : accent.fill) : Tokens.Palette.line)
+                    .frame(height: Layout.stepBar)
+            }
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+// MARK: Scene
+
+private struct ScenePanel: View {
+    let addMore: () -> Void
+    let edit: (StageItem) -> Void
     let perform: () -> Void
     @Environment(StageStore.self) private var store
-    @Environment(\.kitAccent) private var accent
-    @State private var placed = 0
 
     var body: some View {
         VStack(spacing: Tokens.Space.sm) {
-            // The choices are the one glass panel; Place and the record row float under it.
-            VStack(spacing: Tokens.Space.xxs) {
-                modeSwitch
+            if store.items.isEmpty {
+                Text("Your scene is empty. Add an object or a background.")
+                    .font(Tokens.Typo.body)
+                    .foregroundStyle(Tokens.Palette.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(Tokens.Space.md)
+                    .glassEffect(in: RoundedRectangle(cornerRadius: Tokens.Radius.glass))
+            } else {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: Tokens.Space.xs) {
-                        ForEach(showsBackdrops ? ItemKind.backdrops : ItemKind.objects) { choice in
-                            PropTile(kind: choice, isSelected: choice == kind) { kind = choice }
+                        ForEach(store.items) { item in
+                            ItemChip(item: item) { edit(item) }
                         }
                     }
-                    .padding(.horizontal, Tokens.Space.sm)
                 }
-                .sensoryFeedback(Tokens.Haptic.select, trigger: kind)
+                .scrollClipDisabled()
             }
-            .padding(.bottom, Tokens.Space.sm)
-            .glassEffect(in: RoundedRectangle(cornerRadius: Tokens.Radius.glass))
 
-            Button {
-                if store.add(kind) != nil { placed += 1 }
-            } label: {
-                Label(placeTitle, systemImage: kind.isBackdrop ? "plus" : store.canPlace ? "plus.viewfinder" : "viewfinder")
-                    .frame(maxWidth: .infinity)
-            }
-            .primaryAction()
-            .disabled(!kind.isBackdrop && !store.canPlace)
-            .sensoryFeedback(Tokens.Haptic.success, trigger: placed)
-            .accessibilityHint(kind.isBackdrop ? "Fills the frame behind you, like a video-call background"
-                               : store.canPlace ? "Puts it where the reticle is" : "Point the camera at a floor or table")
-
-            shutterRow
-        }
-    }
-
-    private var placeTitle: String {
-        if kind.isBackdrop { return "Add \(kind.title.lowercased())" }
-        return store.canPlace ? "Place \(kind.title.lowercased())" : "Aim at a floor or table"
-    }
-
-    /// Two text modes, like a camera's Photo and Video: the selected one in the accent and bold.
-    private var modeSwitch: some View {
-        HStack(spacing: Tokens.Space.lg) {
-            modeButton("Objects", backdrops: false)
-            modeButton("Backgrounds", backdrops: true)
-        }
-        .frame(maxWidth: .infinity)
-        .onChange(of: showsBackdrops) { _, backdrops in
-            kind = backdrops ? ItemKind.backdrops[0] : ItemKind.objects[0]
-        }
-    }
-
-    private func modeButton(_ title: String, backdrops: Bool) -> some View {
-        let isOn = showsBackdrops == backdrops
-        return Button { showsBackdrops = backdrops } label: {
-            Text(title)
-                .font(Tokens.Typo.subhead)
-                .fontWeight(isOn ? .semibold : .regular)
-                .foregroundStyle(isOn ? AnyShapeStyle(accent.fill) : AnyShapeStyle(Tokens.Palette.ink2))
-                .frame(minHeight: Tokens.Space.touch)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(isOn ? .isSelected : [])
-    }
-
-    /// Test on the left, the red record button in the middle, and why it is off (if it is) on the right.
-    private var shutterRow: some View {
-        HStack(spacing: Tokens.Space.sm) {
-            Button { showsTests.toggle() } label: {
-                Label("Test", systemImage: showsTests ? "hand.tap.fill" : "hand.tap")
-                    .font(Tokens.Typo.caption)
-                    .foregroundStyle(showsTests ? AnyShapeStyle(accent.fill) : AnyShapeStyle(Tokens.Palette.ink))
-                    .padding(.horizontal, Tokens.Space.sm)
-                    .frame(minHeight: Tokens.Space.touch)
-                    .contentShape(Capsule())
-            }
-            .buttonStyle(.plain)
-            .glassEffect(in: Capsule())
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .accessibilityLabel(showsTests ? "Hide test triggers" : "Show test triggers")
-            .accessibilityHint("On-screen stand-ins for the Watch and AirPods gestures")
-
-            RecordButton(
-                label: "Perform",
-                hint: store.items.isEmpty ? "Place something first" : "Hides the controls and gets ready to record",
-                isEnabled: !store.items.isEmpty,
-                action: perform
-            )
-
-            Group {
-                if store.items.isEmpty {
-                    Text("Place something first")
-                        .font(Tokens.Typo.caption)
+            HStack(alignment: .center, spacing: Tokens.Space.sm) {
+                Button(action: addMore) {
+                    Label(store.items.isEmpty ? "Add" : "Add more", systemImage: "plus")
+                        .font(Tokens.Typo.headline)
                         .foregroundStyle(Tokens.Palette.ink)
-                        .multilineTextAlignment(.trailing)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(.horizontal, Tokens.Space.sm)
-                        .padding(.vertical, Tokens.Space.xs)
-                        .glassEffect(in: RoundedRectangle(cornerRadius: Tokens.Radius.glass))
+                        .padding(.horizontal, Tokens.Space.md)
+                        .frame(minHeight: Tokens.Space.touch)
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .glassEffect(in: Capsule())
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityHint("Adds an object or a background to your scene")
+
+                VStack(spacing: Tokens.Space.xxs) {
+                    RecordButton(
+                        label: "Perform",
+                        hint: store.items.isEmpty ? "Add something to your scene first" : "Choose a camera, then record",
+                        isEnabled: !store.items.isEmpty,
+                        action: perform
+                    )
+                    Text("Perform")
+                        .font(Tokens.Typo.caption)
+                        .fontWeight(.semibold)
+                        .foregroundStyle(store.items.isEmpty ? Tokens.Palette.ink3 : Tokens.Palette.ink)
                         .accessibilityHidden(true)
                 }
+
+                Color.clear.frame(maxWidth: .infinity, maxHeight: 0)
             }
-            .frame(maxWidth: .infinity, alignment: .trailing)
         }
     }
 }
 
-/// A prop: a large symbol tile with its name under it. Selected: accent symbol and an accent ring.
-private struct PropTile: View {
-    let kind: ItemKind
-    let isSelected: Bool
+/// A placed item: symbol, name and its rule in words. Tap to edit.
+private struct ItemChip: View {
+    let item: StageItem
     let action: () -> Void
-    @Environment(\.kitAccent) private var accent
+    @Environment(StageStore.self) private var store
 
     var body: some View {
         Button(action: action) {
-            VStack(spacing: Tokens.Space.xxs) {
-                Image(systemName: kind.symbol)
-                    .font(Tokens.Typo.title)
-                    .symbolVariant(isSelected ? .fill : .none)
-                    .foregroundStyle(isSelected ? AnyShapeStyle(accent.fill) : AnyShapeStyle(Tokens.Palette.ink))
-                    .frame(width: Layout.propTile, height: Layout.propTile)
-                    .background(Tokens.Palette.soft.opacity(isSelected ? 1 : 0.5), in: RoundedRectangle(cornerRadius: Tokens.Radius.glass / 2))
-                    .overlay {
-                        RoundedRectangle(cornerRadius: Tokens.Radius.glass / 2)
-                            .strokeBorder(isSelected ? accent.fill : Color.clear, lineWidth: Tokens.Stroke.selected * 2)
-                    }
-                Text(kind.title)
-                    .font(Tokens.Typo.eyebrow)
-                    .fontWeight(isSelected ? .semibold : .regular)
-                    .foregroundStyle(isSelected ? Tokens.Palette.ink : Tokens.Palette.ink2)
-                    .multilineTextAlignment(.center)
-                    .lineLimit(2)
-                    .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: Tokens.Space.xs) {
+                Image(systemName: item.kind.symbol)
+                    .font(Tokens.Typo.headline)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(item.name).font(Tokens.Typo.subhead).fontWeight(.semibold)
+                    Text(CueWords.rule(for: item, in: store)).font(Tokens.Typo.eyebrow)
+                        .foregroundStyle(Tokens.Palette.ink2)
+                }
+                .fixedSize()
             }
-            .frame(width: Layout.trayChoiceWidth)
-            .contentShape(Rectangle())
+            .foregroundStyle(Tokens.Palette.ink)
+            .padding(.horizontal, Tokens.Space.sm)
+            .frame(minHeight: Tokens.Space.touch + Tokens.Space.xs)
+            .contentShape(Capsule())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(kind.title)
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .glassEffect(in: Capsule())
+        .accessibilityLabel("\(item.name), \(CueWords.rule(for: item, in: store))")
+        .accessibilityHint("Edits its action and trigger")
     }
 }
 

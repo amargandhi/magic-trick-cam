@@ -39,6 +39,12 @@ nonisolated enum Layout {
     static let propTile: CGFloat = 60
     /// The state dot beside a remote's icon in the status strip.
     static let statusDot: CGFloat = 6
+    /// The add flow's sheet height on the Where step: short, so the reticle and the room stay in view.
+    static let placeDetent = PresentationDetent.height(220)
+    /// One bar of the add flow's step indicator.
+    static let stepBar: CGFloat = 4
+    /// Seconds of scanning before "Continue anyway" appears, so nobody is stuck on Make scene.
+    static let scanPatience: Double = 10
     /// Where the chosen performing camera (back or front) is remembered.
     static let performCameraKey = "performCamera"
     /// Cue delays: 0 to 3 seconds in half-second steps.
