@@ -319,10 +319,25 @@ final class StageRenderer: NSObject, StageRendering {
         let nextConfiguration = configuration(for: camera)
         let switchTimestamp = arView.session.currentFrame?.timestamp ?? frame.timestamp
         arView.session.run(nextConfiguration, options: [])
-        if let newCamera = await settledCameraTransform(after: switchTimestamp),
-           let map = StageCameraHandover.oldToNew(oldCamera, newCamera) {
+        let previousCamera = activeCamera
+        let settled = await settledCameraTransform(after: switchTimestamp)
+        #if DEBUG
+        HandoverLog.append("--- \(Date()) \(previousCamera.rawValue) -> \(camera.rawValue): settled=\(settled != nil) objects=\(oldTransforms.count)")
+        #endif
+        if let newCamera = settled,
+           let map = StageCameraHandover.oldToNew(oldCamera, from: previousCamera, newCamera, to: camera) {
             repinObjects(oldTransforms, using: map)
             activeCamera = camera
+            #if DEBUG
+            // Where each object now sits in the new camera's own frame: z below zero means in front of the lens.
+            let view = simd_inverse(newCamera)
+            for (id, old) in oldTransforms {
+                let before = simd_inverse(oldCamera) * old.columns.3
+                let after = view * (map * old).columns.3
+                HandoverLog.append(String(format: "%@ old-camera xyz %.2f %.2f %.2f | new-camera xyz %.2f %.2f %.2f",
+                                          String(id.uuidString.prefix(4)), before.x, before.y, before.z, after.x, after.y, after.z))
+            }
+            #endif
             return
         }
 
@@ -332,7 +347,8 @@ final class StageRenderer: NSObject, StageRendering {
         let restoredCamera = await Task { @MainActor in
             await self.settledCameraTransform(after: rollbackTimestamp)
         }.value
-        guard let restoredCamera, let map = StageCameraHandover.oldToNew(oldCamera, restoredCamera) else {
+        guard let restoredCamera,
+              let map = StageCameraHandover.oldToNew(oldCamera, from: previousCamera, restoredCamera, to: previousCamera) else {
             // The old coordinates are no longer valid. Hide those objects until they are placed again.
             for id in oldTransforms.keys { placed[id]?.anchor.isEnabled = false }
             throw .stageLost
