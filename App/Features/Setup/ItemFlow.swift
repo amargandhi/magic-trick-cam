@@ -245,8 +245,8 @@ private struct WhatStep: View {
         .safeAreaInset(edge: .bottom) {
             Button(kind.needsPlacing ? "Next: place it" : "Add \(kind.title.lowercased())") { next() }
                 .primaryAction()
-                .padding(.horizontal, Tokens.Space.md)
-                .padding(.vertical, Tokens.Space.xs)
+                .padding(.horizontal, Tokens.Space.lg)
+                .padding(.vertical, Tokens.Space.sm)
                 .background(Tokens.Palette.sheet)
                 .overlay(alignment: .top) { Divider() }
         }
@@ -285,7 +285,8 @@ struct KindTile: View {
                                 in: RoundedRectangle(cornerRadius: Tokens.Radius.glass / 2))
                     .overlay {
                         RoundedRectangle(cornerRadius: Tokens.Radius.glass / 2)
-                            .strokeBorder(isSelected ? accent.fill : Color.clear, lineWidth: Tokens.Stroke.selected)
+                            .strokeBorder(isSelected ? accent.fill : Tokens.Palette.line,
+                                          lineWidth: isSelected ? Tokens.Stroke.selected : Tokens.Stroke.border)
                     }
                 Text(kind.title)
                     .font(Tokens.Typo.caption)
@@ -343,9 +344,10 @@ private struct WhereStep: View {
             }
             .primaryAction()
             .disabled(store.isSwitchingCamera)
-            .padding(.horizontal, Tokens.Space.md)
-            .padding(.vertical, Tokens.Space.xs)
+            .padding(.horizontal, Tokens.Space.lg)
+            .padding(.vertical, Tokens.Space.sm)
             .background(Tokens.Palette.sheet)
+            .overlay(alignment: .top) { Divider() }
         }
     }
 
@@ -370,9 +372,10 @@ private struct WhereStep: View {
             .disabled(!store.canPlace)
             .sensoryFeedback(Tokens.Haptic.success, trigger: placed)
             .accessibilityHint(store.canPlace ? "Puts it where the dot is" : "Point the camera at a floor or table first")
-            .padding(.horizontal, Tokens.Space.md)
-            .padding(.vertical, Tokens.Space.xs)
+            .padding(.horizontal, Tokens.Space.lg)
+            .padding(.vertical, Tokens.Space.sm)
             .background(Tokens.Palette.sheet)
+            .overlay(alignment: .top) { Divider() }
         }
     }
 
@@ -414,8 +417,8 @@ private struct ActionStep: View {
                     update(next)
                 }
                 .primaryAction()
-                .padding(.horizontal, Tokens.Space.md)
-                .padding(.vertical, Tokens.Space.xs)
+                .padding(.horizontal, Tokens.Space.lg)
+                .padding(.vertical, Tokens.Space.sm)
                 .background(Tokens.Palette.sheet)
                 .overlay(alignment: .top) { Divider() }
             }
@@ -525,10 +528,10 @@ private struct TriggerStep: View {
             .safeAreaInset(edge: .bottom) {
                 Button(flow.isEditing ? "Done" : "Add to scene") { close() }
                     .primaryAction()
-                    .padding(.horizontal, Tokens.Space.md)
-                    .padding(.vertical, Tokens.Space.xs)
+                    .padding(.horizontal, Tokens.Space.lg)
+                    .padding(.vertical, Tokens.Space.sm)
                     .background(Tokens.Palette.sheet)
-                .overlay(alignment: .top) { Divider() }
+                    .overlay(alignment: .top) { Divider() }
             }
         } else {
             ItemGone()
