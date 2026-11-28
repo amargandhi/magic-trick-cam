@@ -32,7 +32,7 @@ That builds and launches in an iPhone 17 Pro Max simulator, where the AR stage i
 |---|---|
 | Cue rules (`CueEngine`) | Unit tests |
 | Screens | Built and checked in the Simulator |
-| AR placing, occlusion, backdrops | Not yet run on a device |
+| AR placing, occlusion, virtual backgrounds | Not yet run on a device |
 | Watch gestures and Watch-to-phone delay | Not yet run on a device |
 | Recording | Not yet run on a device |
 

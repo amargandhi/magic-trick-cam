@@ -1,6 +1,6 @@
 # Magic Trick Cam: spec
 
-A camera for one-person magic tricks. You place virtual objects and backdrops in your real room, choose which wrist gesture switches each one on or off, prop the phone up, press record and perform. An Apple Watch on your wrist is the remote, with AirPods as a backup (a nod or a shake): nobody watching the video sees you touch anything.
+A camera for one-person magic tricks. You place virtual objects in your real room, add virtual backgrounds that fill the frame behind you, choose which wrist gesture switches each one on or off, prop the phone up, press record and perform. An Apple Watch on your wrist is the remote, with AirPods as a backup (a nod or a shake): nobody watching the video sees you touch anything.
 
 ## Target device
 
@@ -74,7 +74,7 @@ WatchLink (iPhone) ──► StageStore.handle(gesture)      ◄── HeadLink 
 | Part | Files | Owner branch |
 |---|---|---|
 | Contract: models, cue engine, store | `App/Features/Stage/StageModels.swift`, `Shared/SensorFrame.swift` (gesture names) | main |
-| AR stage: session, reticle, placing, objects, backdrops, ghosts, appear effect, simulator stand-in | `App/Features/Stage/AR/` | `stage` |
+| AR stage: session, reticle, placing, objects, virtual backgrounds, ghosts, appear effect, simulator stand-in | `App/Features/Stage/AR/` | `stage` |
 | Watch triggers: gesture detection, sending, Watch screen, iPhone receiver | `Watch/`, `Shared/`, `App/Services/Watch/` | `watch` |
 | Head triggers: AirPods motion, nod and shake detection | `App/Services/Head/`, `Tests/HeadGesture*.swift` | `airpods` |
 | Screens: tray, cue editor, cues list, perform, record, root flow, engine tests | `App/Features/Setup/`, `App/Features/Perform/`, `App/RootView.swift`, `App/MagicTrickCamApp.swift`, `Tests/` | `screens` |
