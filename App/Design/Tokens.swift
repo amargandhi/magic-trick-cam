@@ -25,6 +25,9 @@ public struct KitAccent: Hashable, Sendable {
         self.soft = Color(light: softLight, dark: softDark)
     }
 
+    /// Violet from the app icon (its gradient runs #7547CC down to #210D45). The one accent of Magic Trick Cam.
+    /// White on #6B3FC4 is 6.7:1; #0C0E12 on #A78BFA is 7.1:1; the fill on its own soft wash is 5.7:1 light, 6.2:1 dark.
+    public static let violet = KitAccent(name: "Violet", light: 0x6B3FC4, dark: 0xA78BFA, softLight: 0xEFE9FB, softDark: 0x21163D)
     /// Blue on paper (ForkPlot "proof").
     public static let proof = KitAccent(name: "Proof", light: 0x2145A9, dark: 0x5787EF, softLight: 0xE7ECF8, softDark: 0x141E38)
     /// Raspberry on black (Editor Harness).

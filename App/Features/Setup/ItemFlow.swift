@@ -531,13 +531,14 @@ private struct ChoiceRow: View {
     let isSelected: Bool
     var isEnabled = true
     let action: () -> Void
+    @Environment(\.kitAccent) private var accent
 
     var body: some View {
         Button(action: action) {
             HStack(spacing: Tokens.Space.sm) {
                 Image(systemName: symbol)
                     .font(Tokens.Typo.headline)
-                    .foregroundStyle(isSelected ? AnyShapeStyle(.tint)
+                    .foregroundStyle(isSelected ? AnyShapeStyle(accent.fill)
                                      : AnyShapeStyle(isEnabled ? Tokens.Palette.ink : Tokens.Palette.ink3))
                     .frame(width: Tokens.Space.touch)
                     .accessibilityHidden(true)
@@ -556,7 +557,7 @@ private struct ChoiceRow: View {
                 if isSelected {
                     Image(systemName: "checkmark")
                         .font(Tokens.Typo.headline)
-                        .foregroundStyle(.tint)
+                        .foregroundStyle(accent.fill)
                         .accessibilityHidden(true)
                 }
             }
