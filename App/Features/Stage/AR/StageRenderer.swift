@@ -35,6 +35,7 @@ final class StageRenderer: NSObject, StageRendering {
         enum Kind {
             case scaleIn, scaleOut, fadeIn(from: Float), fadeOut(to: Float)
             case fly(from: SIMD3<Float>, control: SIMD3<Float>), takeOff
+            case curtainIn(from: Float), curtainOut(from: Float)
         }
         var kind: Kind
         var duration: Double
@@ -57,6 +58,7 @@ final class StageRenderer: NSObject, StageRendering {
     private let backgroundDistance: Float = 20
     /// The background is drawn a little larger than the frame, so its edge never shows while the phone moves.
     private let backgroundOverscan: Float = 1.15
+    private let curtainTravel = StageItemBuilder.backgroundAspect / 2 + 0.1
     /// Seconds since launch, summed from frame updates: the clock for Follow me readings.
     private var clock: Double = 0
     private var lastPersonReading: Double = -.infinity
@@ -287,12 +289,13 @@ final class StageRenderer: NSObject, StageRendering {
         } else {
             for index in sparkles.indices { sparkles[index].advance(by: dt) }
             sparkles.removeAll { sparkle in
-                guard sparkle.age >= 1.5 else { return false }
+                guard sparkle.age >= sparkle.lifetime else { return false }
                 sparkle.root.removeFromParent()
                 return true
             }
         }
         updateFollowers(dt, reduceMotion: reduceMotion)
+        updateNightSky(dt, reduceMotion: reduceMotion)
         for (id, var item) in placed {
             guard item.mover == nil, item.visible, item.effect == .float, tweens[id] == nil else { continue }
             item.hoverTime += dt
@@ -305,6 +308,17 @@ final class StageRenderer: NSObject, StageRendering {
         }
         for (id, var tween) in tweens {
             guard let item = placed[id] else { tweens[id] = nil; continue }
+            if reduceMotion {
+                switch tween.kind {
+                case .curtainIn:
+                    setCurtainOffset(0, on: item.content)
+                    tween = Tween(kind: .fadeIn(from: 0), duration: 0.35, completion: tween.completion)
+                case .curtainOut:
+                    setCurtainOffset(0, on: item.content)
+                    tween = Tween(kind: .fadeOut(to: 0), duration: 0.3, completion: tween.completion)
+                default: break
+                }
+            }
             tween.elapsed += dt
             let t = Float(min(1, tween.elapsed / tween.duration))
             switch tween.kind {
@@ -312,6 +326,8 @@ final class StageRenderer: NSObject, StageRendering {
             case .scaleOut: item.content.scale = SIMD3(repeating: max(0.01, 1 - t * t))
             case let .fadeIn(from): setOpacity(from + (1 - from) * t, on: item.content)
             case let .fadeOut(to): setOpacity(1 + (to - 1) * t, on: item.content)
+            case let .curtainIn(from): setCurtainOffset(from * (1 - t) * (1 - t), on: item.content)
+            case let .curtainOut(from): setCurtainOffset(from + (curtainTravel - from) * t * t, on: item.content)
             case let .fly(from, control):
                 item.content.position = StageEffectMath.flyPosition(t: t, from: from, control: control)
                 item.content.orientation = simd_quatf(angle: StageEffectMath.flySpin(t: t), axis: [0, 1, 0])
@@ -326,6 +342,22 @@ final class StageRenderer: NSObject, StageRendering {
             } else {
                 tweens[id] = tween
             }
+        }
+    }
+
+    private func updateNightSky(_ dt: Double, reduceMotion: Bool) {
+        for (id, var item) in placed where item.kind == .starfield && item.content.isEnabled {
+            guard reduceMotion || (item.visible && tweens[id] == nil) else { continue }
+            guard let panel = item.content.children.first?.children.first else { continue }
+            if reduceMotion {
+                panel.position.x = 0
+                item.hoverTime = 0
+            } else {
+                item.hoverTime += dt
+                let phase = item.hoverTime * 2 * .pi / 20
+                panel.position.x = StageItemBuilder.backgroundAspect * 0.03 * Float(sin(phase))
+            }
+            placed[id] = item
         }
     }
 
@@ -346,17 +378,25 @@ final class StageRenderer: NSObject, StageRendering {
         for (id, var item) in followers {
             item.hoverTime += dt
             item.follower.timeConstant = reduceMotion ? 0.4 : 0.18
-            if hasReading { item.follower.observe(reading, at: clock) }
+            if hasReading {
+                // The frame reader already applies the default world-space lift.
+                let liftAdjustment = Self.followLift(for: item.kind) - StagePersonTracker.defaultLift
+                item.follower.observe(reading.map { $0 + SIMD3(0, liftAdjustment, 0) }, at: clock)
+            }
             let hover = SIMD3<Float>(0, StageEffectMath.hoverHeight(time: item.hoverTime, reduceMotion: reduceMotion), 0)
             let home = item.anchor.convert(position: hover, to: nil)
             let start = item.content.position(relativeTo: nil)
             let world = item.follower.advance(dt: dt, now: clock, home: home, start: start)
             item.content.position = item.anchor.convert(position: world, from: nil)
-            if !reduceMotion {
+            if !reduceMotion && item.kind != .topHat {
                 item.content.orientation = simd_quatf(angle: Float(item.hoverTime * 0.35), axis: [0, 1, 0])
             }
             placed[id] = item
         }
+    }
+
+    private static func followLift(for kind: ItemKind) -> Float {
+        kind == .topHat ? 0.02 : StagePersonTracker.defaultLift
     }
 
     private static func easeOutBack(_ t: Float) -> Float {
@@ -703,20 +743,35 @@ final class StageRenderer: NSObject, StageRendering {
             return
         }
         let content = entry.content
+        let reduceMotion = UIAccessibility.isReduceMotionEnabled
+        let finish: () -> Void = { [weak self] in self?.applyState(item.id) }
         if entry.mover != nil {
-            // A background fades: a full-frame image popping in at scale would look wrong.
+            let curtainOffset = entry.kind == .curtain
+                ? content.findEntity(named: "curtain-left").map { -$0.position.x - StageItemBuilder.backgroundAspect / 4 }
+                : nil
+            if reduceMotion, curtainOffset != nil { setCurtainOffset(0, on: content) }
             if visible {
+                let wasEnabled = content.isEnabled
                 content.isEnabled = true
-                setOpacity(0, on: content)
-                tweens[item.id] = Tween(kind: .fadeIn(from: 0), duration: 0.35) { [weak self] in self?.applyState(item.id) }
+                if !reduceMotion, let curtainOffset {
+                    let from = wasEnabled ? curtainOffset : curtainTravel
+                    setOpacity(1, on: content)
+                    setCurtainOffset(from, on: content)
+                    tweens[item.id] = Tween(kind: .curtainIn(from: from), duration: 0.7, completion: finish)
+                } else {
+                    setOpacity(0, on: content)
+                    tweens[item.id] = Tween(kind: .fadeIn(from: 0), duration: 0.35, completion: finish)
+                }
                 updateRoomOcclusion()
+                if !reduceMotion, entry.mover?.isEnabled == true { startStarShower(at: entry.anchor) }
+            } else if !reduceMotion, let curtainOffset {
+                setOpacity(1, on: content)
+                tweens[item.id] = Tween(kind: .curtainOut(from: curtainOffset), duration: 0.7, completion: finish)
             } else {
-                tweens[item.id] = Tween(kind: .fadeOut(to: 0), duration: 0.3) { [weak self] in self?.applyState(item.id) }
+                tweens[item.id] = Tween(kind: .fadeOut(to: 0), duration: 0.3, completion: finish)
             }
             return
         }
-        let reduceMotion = UIAccessibility.isReduceMotionEnabled
-        let finish: () -> Void = { [weak self] in self?.applyState(item.id) }
         if entry.effect == .flyIn && !reduceMotion {
             content.isEnabled = true
             content.scale = .one
@@ -792,6 +847,27 @@ final class StageRenderer: NSObject, StageRendering {
         sparkles.append(sparkle)
     }
 
+    private func startStarShower(at anchor: AnchorEntity) {
+        guard let arView, let shower = StageSparkle.starShower() else { return }
+        let camera = arView.cameraTransform
+        let basis = camera.matrix.columns
+        let back = SIMD3(basis.2.x, basis.2.y, basis.2.z)
+        var up = SIMD3(basis.1.x, basis.1.y, basis.1.z)
+        // Use screen up when available, including when the camera sensor is rotated relative to the screen.
+        let bounds = arView.bounds
+        if let topRay = arView.ray(through: CGPoint(x: bounds.midX, y: bounds.minY)) {
+            let screenUp = topRay.direction - back * simd_dot(topRay.direction, back)
+            if simd_length(screenUp) > 1e-4 { up = simd_normalize(screenUp) }
+        }
+        let right = simd_cross(up, back)
+        let position = camera.translation - back * 2.5 + up * 1.2
+        anchor.addChild(shower.root)
+        shower.root.setTransformMatrix(float4x4(columns: (
+            SIMD4(right, 0), SIMD4(up, 0), SIMD4(back, 0), SIMD4(position, 1)
+        )), relativeTo: nil)
+        sparkles.append(shower)
+    }
+
     private func clearSparkles() {
         for sparkle in sparkles { sparkle.root.removeFromParent() }
         sparkles.removeAll()
@@ -804,6 +880,11 @@ final class StageRenderer: NSObject, StageRendering {
         if entry.mover != nil {
             // A background has no ghost: hidden means not drawn, in setup as well as in a performance.
             entry.content.isEnabled = entry.visible
+            if entry.kind == .curtain { setCurtainOffset(0, on: entry.content) }
+            if entry.kind == .starfield {
+                entry.content.children.first?.children.first?.position.x = 0
+                placed[id]?.hoverTime = 0
+            }
             setOpacity(1, on: entry.content)
             updateRoomOcclusion()
             return
@@ -820,6 +901,14 @@ final class StageRenderer: NSObject, StageRendering {
             entry.content.isEnabled = entry.visible
             setOpacity(1, on: entry.content)
         }
+    }
+
+    private func setCurtainOffset(_ offset: Float, on content: Entity) {
+        guard let left = content.findEntity(named: "curtain-left"),
+              let right = content.findEntity(named: "curtain-right") else { return }
+        let centre = StageItemBuilder.backgroundAspect / 4 + offset
+        left.position.x = -centre
+        right.position.x = centre
     }
 
     private func setOpacity(_ opacity: Float, on entity: Entity) {

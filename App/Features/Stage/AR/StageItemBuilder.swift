@@ -252,6 +252,22 @@ enum StageItemBuilder {
         case .spotlight: spotlightImage()
         default: studioImage()
         }
+        if kind == .curtain, let image {
+            let halfPixels = image.width / 2
+            let size = SIMD2<Float>(backgroundAspect / 2, 1)
+            let leftImage = image.cropping(to: CGRect(x: 0, y: 0, width: halfPixels, height: image.height))
+            let rightImage = image.cropping(to: CGRect(x: halfPixels, y: 0, width: halfPixels, height: image.height))
+            if let left = texturedPlane(size, image: leftImage, lit: false),
+               let right = texturedPlane(size, image: rightImage, lit: false) {
+                left.name = "curtain-left"
+                right.name = "curtain-right"
+                left.position.x = -size.x / 2
+                right.position.x = size.x / 2
+                root.addChild(left)
+                root.addChild(right)
+                return root
+            }
+        }
         if let panel = texturedPlane([backgroundAspect, 1], image: image, lit: false) {
             root.addChild(panel)
         }

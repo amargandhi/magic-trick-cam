@@ -2,6 +2,8 @@ import Foundation
 import simd
 
 nonisolated enum StagePersonTracker {
+    static let defaultLift: Float = 0.30
+
     /// Minimum valid person samples (mask >= 128 with depth in 0.3...8 m) before a head is reported.
     static let minimumSamples = 30
 
@@ -71,7 +73,7 @@ nonisolated enum StagePersonTracker {
 
     /// World-space point `lift` metres above a camera-space point.
     static func target(headInCamera: SIMD3<Float>, cameraTransform: simd_float4x4,
-                       lift: Float = 0.30) -> SIMD3<Float> {
+                       lift: Float = defaultLift) -> SIMD3<Float> {
         let world = cameraTransform * SIMD4(headInCamera, 1)
         return SIMD3(world.x, world.y, world.z) + SIMD3(0, lift, 0)
     }
