@@ -188,7 +188,7 @@ private struct WhatStep: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             Section {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: Layout.trayChoiceWidth), spacing: Tokens.Space.sm)],
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: Layout.trayChoiceWidth), spacing: Tokens.Space.sm, alignment: .top)],
                           spacing: Tokens.Space.sm) {
                     ForEach(showsBackdrops ? ItemKind.backdrops : ItemKind.objects) { choice in
                         KindTile(kind: choice, isSelected: choice == kind) { kind = choice }
