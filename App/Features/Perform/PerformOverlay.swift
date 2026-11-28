@@ -356,7 +356,7 @@ struct PerformOverlay: View {
         let trim = armedTake
             ? "The video includes the wait before the countdown; trim it in Photos."
             : "The first \(Layout.countdownSeconds) seconds are the countdown; trim them in Photos."
-        return "Choose Save Video to keep it in Photos. \(trim)"
+        return "Choose Save or share to keep it in Photos. \(trim)"
     }
 
     /// Redo, and the camera for the next take.

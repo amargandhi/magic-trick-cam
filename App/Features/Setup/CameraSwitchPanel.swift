@@ -79,13 +79,15 @@ struct CameraSwitchPanel: View {
     }
 
     private var title: String {
-        if isSwitching { return target == .front ? "Switching to the front camera" : "Switching to the back camera" }
+        if target == .back { return "Switching to the back camera. Hold the phone still." }
+        if isSwitching { return "Switching to the front camera" }
         return isTurned ? "Hold the phone still" : "Turn the phone round so the screen faces your stage"
     }
 
     private var detail: String {
+        if target == .back { return "The back camera comes on in a moment." }
         if isSwitching { return "Keep the phone still." }
-        if isTurned { return target == .front ? "The front camera comes on in a moment." : "The back camera comes on in a moment." }
+        if isTurned { return "The front camera comes on in a moment." }
         return "The front camera sees what is on the screen side."
     }
 }
