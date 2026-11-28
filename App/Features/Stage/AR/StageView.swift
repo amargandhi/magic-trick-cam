@@ -25,49 +25,9 @@ struct StageView: View {
                     .allowsHitTesting(false)
                 #endif
             }
-            #if DEBUG && !targetEnvironment(simulator)
-            // Temporary: tries the back-to-front camera hand-over on a real phone before the redesigned
-            // Perform screen brings its own camera control. Remove when that lands.
-            .overlay(alignment: .leading) { CameraFlipTest(store: store) }
-            #endif
             .onAppear { StageRenderer.shared.attach(to: store) }
     }
 }
-
-#if DEBUG && !targetEnvironment(simulator)
-private struct CameraFlipTest: View {
-    let store: StageStore
-    @State private var note: String?
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: Tokens.Space.xs) {
-            Button {
-                Task {
-                    note = "Switching. Keep the phone still."
-                    let target: StageCamera = store.camera == .back ? .front : .back
-                    let error = await store.switchCamera(to: target)
-                    note = error?.message ?? (store.camera == .front ? "Front camera" : "Back camera")
-                }
-            } label: {
-                Label("Flip (test)", systemImage: "arrow.triangle.2.circlepath.camera")
-                    .font(Tokens.Typo.caption)
-                    .frame(minHeight: Tokens.Space.touch)
-            }
-            .buttonStyle(.glass)
-            .tint(.primary)
-            .disabled(store.isSwitchingCamera)
-            if let note {
-                Text(note)
-                    .font(Tokens.Typo.caption)
-                    .padding(.horizontal, Tokens.Space.sm)
-                    .padding(.vertical, Tokens.Space.xs)
-                    .glassEffect()
-            }
-        }
-        .padding(.leading, Tokens.Space.md)
-    }
-}
-#endif
 
 private struct StageContainer: UIViewRepresentable {
     let renderer: StageRenderer

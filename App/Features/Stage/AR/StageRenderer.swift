@@ -221,7 +221,32 @@ final class StageRenderer: NSObject, StageRendering {
 
     // MARK: Frame loop
 
+    private var scanClock = 0.0
+
+    /// Publish how well the room is mapped, twice a second, so the scene step can coach the person.
+    private func updateScan(_ dt: Double) {
+        scanClock += dt
+        guard scanClock >= 0.5 else { return }
+        scanClock = 0
+        #if targetEnvironment(simulator)
+        let scan: StageScan = .ready
+        #else
+        guard activeCamera == .back, !isHandingOver else { return }
+        let scan: StageScan
+        if let frame = arView.session.currentFrame, case .normal = frame.camera.trackingState {
+            switch frame.worldMappingStatus {
+            case .mapped, .extending: scan = .ready
+            default: scan = .moreNeeded
+            }
+        } else {
+            scan = .starting
+        }
+        #endif
+        if store?.scan != scan { store?.scan = scan }
+    }
+
     private func tick(_ dt: Double) {
+        updateScan(dt)
         #if !targetEnvironment(simulator)
         updateReticle()
         #endif
