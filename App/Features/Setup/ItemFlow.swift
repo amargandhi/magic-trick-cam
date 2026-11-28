@@ -374,8 +374,6 @@ private struct ActionStep: View {
                             edit(item) { $0.effect = effect }
                         }
                     }
-                } footer: {
-                    Text("Switching it off plays the same action in reverse.")
                 }
                 if flow.isEditing { EditActions(itemID: item.id, close: close) }
             }
@@ -423,23 +421,17 @@ private struct TriggerStep: View {
                         gestureRow(gesture, item)
                     }
                 } header: {
-                    Text("Apple Watch")
-                } footer: {
-                    if !watchLive {
-                        Label("Your Watch isn't connected. You can still choose these, and rehearse with the test buttons.",
-                              systemImage: "applewatch.slash")
-                    }
+                    Text(watchLive ? "Apple Watch" : "Apple Watch · not connected")
                 }
                 Section {
                     ForEach([WristGesture.nod, .shake]) { gesture in
                         gestureRow(gesture, item)
                     }
                 } header: {
-                    Text("AirPods")
+                    Text(headLive ? "AirPods" : "AirPods · not connected")
                 } footer: {
-                    if !headLive {
-                        Label("Your AirPods aren't connected. You can still choose these, and rehearse with the test buttons.",
-                              systemImage: "airpods")
+                    if !watchLive || !headLive {
+                        Text("You can still choose these, and rehearse with Test on the scene.")
                     }
                 }
                 Section {

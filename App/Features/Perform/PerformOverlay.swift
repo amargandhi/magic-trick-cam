@@ -223,9 +223,20 @@ struct PerformOverlay: View {
     private func shutterRow(@ViewBuilder leading: () -> some View, label: String, action: @escaping () -> Void) -> some View {
         HStack(alignment: .center, spacing: Tokens.Space.sm) {
             leading().frame(maxWidth: .infinity, alignment: .leading)
-            RecordButton(label: label == "Start" ? "Start recording" : label,
-                         hint: "Recording starts, then a \(Layout.countdownSeconds)-second countdown",
-                         action: action)
+            VStack(spacing: Tokens.Space.xs) {
+                RecordButton(label: label == "Start" ? "Start recording" : label,
+                             hint: "Recording starts, then a \(Layout.countdownSeconds)-second countdown",
+                             action: action)
+                Text(label == "Start" ? "Start recording" : label)
+                    .font(Tokens.Typo.subhead)
+                    .fontWeight(.semibold)
+                    .foregroundStyle(Tokens.Palette.ink)
+                    .padding(.horizontal, Tokens.Space.sm)
+                    .padding(.vertical, Tokens.Space.xxs)
+                    .cameraPanel(Capsule())
+                    .fixedSize()
+                    .accessibilityHidden(true)
+            }
             Color.clear.frame(maxWidth: .infinity, maxHeight: 1)
         }
     }

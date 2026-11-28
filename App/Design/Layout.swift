@@ -45,6 +45,8 @@ nonisolated enum Layout {
     static let chromeScrim: Double = 0.55
     /// Seconds the phone must stay turned (objects on the screen side) before switching to the front camera.
     static let holdStill: Double = 1
+    /// Height of the scene's red Perform button.
+    static let performHeight: CGFloat = 56
     /// One bar of the add flow's step indicator.
     static let stepBar: CGFloat = 4
     /// Seconds of scanning before "Continue anyway" appears, so nobody is stuck on Make scene.
