@@ -81,7 +81,7 @@ Every change: **plan → small diff → build → screenshot → critique → fi
 
 ## 6. Speed rules
 
-- **Model lanes.** UI and SwiftUI view files: Opus 5.5 with `/fast` only. Non-UI code, scripts and compile errors: GPT-6.2 Sol (`codex -p sprint`). Astra and Fable plan and critique read-only, never in a build loop.
+- **Model lanes** (owner, 28 Nov). Core design is reviewed by Fable 5.2 and GPT-6.2 Astra, read-only. Backend and other non-UI code (models, engines, detectors, services, scripts, compile errors) is built by GPT-6.2 Sol fast (`codex exec -p fast`). UI and SwiftUI view files are built by Opus 5.5, with Gemini 4 Neon (`agy -p … --model gemini-4-neon-high`) as its second pair of eyes on screenshots and flows. One writer per file and one build at a time, whoever the writer is.
 - **Time-box any bug to 10 minutes.** Then simplify: use a system component, cut the feature, or fake the data honestly. Say what you cut.
 - Prefer the boring system API. No refactors or new abstractions.
 
