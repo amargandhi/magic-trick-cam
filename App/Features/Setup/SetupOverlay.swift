@@ -100,6 +100,16 @@ struct SetupOverlay: View {
                             .cameraPanel(RoundedRectangle(cornerRadius: Tokens.Radius.glass))
                             .onTapGesture { self.cameraError = nil }
                     }
+                    if store.camera == .front, !store.items.filter({ !$0.kind.isBackdrop }).isEmpty {
+                        Label("On the front camera, objects can be hidden behind you until they are triggered.",
+                              systemImage: "person.crop.square")
+                            .font(Tokens.Typo.subhead)
+                            .foregroundStyle(Tokens.Palette.ink)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(Tokens.Space.md)
+                            .cameraPanel(RoundedRectangle(cornerRadius: Tokens.Radius.glass))
+                    }
                     GestureReadout()
                     if showsTests { TestTriggers() }
                     ScenePanel(showsTests: $showsTests, addMore: addMore, edit: edit, perform: perform)
