@@ -14,6 +14,8 @@ struct PerformOverlay: View {
     @Environment(WatchLink.self) private var watch
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.verticalSizeClass) private var verticalSizeClass
+    /// The system's scheme, read outside the dark camera chrome, so primary buttons match the sheets.
+    @Environment(\.colorScheme) private var systemScheme
     @State private var phase: Phase
     @State private var run: Task<Void, Never>?
     /// The camera being switched to, while the switch panel is up (ready and between takes only).
@@ -94,7 +96,7 @@ struct PerformOverlay: View {
         Group {
             if verticalSizeClass == .compact {
                 HStack(alignment: .top, spacing: Tokens.Space.md) {
-                    topBar.fixedSize()
+                    if showsTopBar { topBar.fixedSize() }
                     Spacer(minLength: 0)
                     ScrollView(.vertical) { controls() }
                         .scrollIndicators(.hidden)
@@ -104,7 +106,7 @@ struct PerformOverlay: View {
                 }
             } else {
                 VStack(spacing: Tokens.Space.md) {
-                    topBar
+                    if showsTopBar { topBar }
                     Spacer(minLength: 0)
                     controls()
                 }
@@ -126,15 +128,20 @@ struct PerformOverlay: View {
             .padding(.horizontal, Tokens.Space.md)
             .cameraPanel(Capsule())
             Spacer(minLength: 0)
-            if canLeave {
+            if phase == .ready, cameraTarget == nil {
+                LiveCameraButton(compact: true) {
+                    cameraError = nil
+                    cameraTarget = store.camera == .back ? .front : .back
+                }
                 CameraIconButton(symbol: "xmark", label: "Back to the scene") { leave() }
             }
         }
     }
 
-    private var canLeave: Bool {
+    /// The top bar belongs to Ready; after a take the card's own buttons are the way on.
+    private var showsTopBar: Bool {
         switch phase {
-        case .ready, .finished, .notRecorded: cameraTarget == nil
+        case .ready, .starting, .armed: true
         default: false
         }
     }
@@ -161,47 +168,34 @@ struct PerformOverlay: View {
             switchPanel(cameraTarget)
         } else {
             VStack(spacing: Tokens.Space.lg) {
-                VStack(alignment: .leading, spacing: Tokens.Space.md) {
-                    cameraPicker
+                VStack(alignment: .leading, spacing: Tokens.Space.sm) {
                     VStack(alignment: .leading, spacing: Tokens.Space.xxs) {
-                        Text(store.camera == .front ? "Prop the phone up, screen facing your stage."
-                             : "Prop the phone up, back camera facing your stage.")
+                        Text(store.camera == .front ? "Front camera. Prop the phone up, screen facing your stage."
+                             : "Back camera. Prop the phone up, facing your stage.")
                             .font(Tokens.Typo.headline)
                             .foregroundStyle(Tokens.Palette.ink)
-                        Text("Start, then a \(Layout.countdownSeconds)-second countdown. Tap the screen or press Stop on your Watch to finish.")
+                        Text("\(Layout.countdownSeconds)-second countdown, then perform. Tap the screen to stop.")
                             .font(Tokens.Typo.subhead)
                             .foregroundStyle(Tokens.Palette.ink2)
                     }
                     .fixedSize(horizontal: false, vertical: true)
                     notes
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(Tokens.Space.lg)
                 .cameraPanel(RoundedRectangle(cornerRadius: Tokens.Radius.glass))
 
                 shutterRow(leading: {
-                    SecondaryCapsule(title: "Arm for Watch", symbol: "applewatch") { arm() }
-                        .accessibilityHint("Starts recording now, then waits for Start on your Watch")
+                    // Only when the Watch can send Start; otherwise the on-screen shutter is the one way in.
+                    TimelineView(.periodic(from: .now, by: 1)) { context in
+                        if [.live, .demo].contains(watch.status(at: context.date)) {
+                            SecondaryCapsule(title: "Arm Watch", symbol: "applewatch") { arm() }
+                                .accessibilityHint("Starts recording now, then waits for Start on your Watch")
+                        }
+                    }
                 }, label: "Start", action: { start() })
             }
         }
-    }
-
-    /// The live camera. Choosing the other one opens the switch panel (turn first, for the front camera).
-    private var cameraPicker: some View {
-        Picker("Camera", selection: Binding(
-            get: { store.camera },
-            set: { target in
-                guard target != store.camera else { return }
-                cameraError = nil
-                cameraTarget = target
-            }
-        )) {
-            Text("Back camera").tag(StageCamera.back)
-            Text("Front camera").tag(StageCamera.front)
-        }
-        .pickerStyle(.segmented)
-        .disabled(!store.supportsFrontCamera || store.isSwitchingCamera)
-        .accessibilityHint(store.supportsFrontCamera ? "Switches the live camera" : CameraSwitchError.unsupported.message)
     }
 
     @ViewBuilder
@@ -233,12 +227,23 @@ struct PerformOverlay: View {
 
     /// The red control centred where Perform was on the scene, with a quieter action on the leading side.
     private func shutterRow(@ViewBuilder leading: () -> some View, label: String, action: @escaping () -> Void) -> some View {
-        HStack(alignment: .center, spacing: Tokens.Space.sm) {
-            leading().frame(maxWidth: .infinity, alignment: .leading)
-            RecordButton(label: label == "Start" ? "Start recording" : label,
-                         hint: "Recording starts, then a \(Layout.countdownSeconds)-second countdown",
-                         action: action)
-            Color.clear.frame(maxWidth: .infinity, maxHeight: 1)
+        // The shutter is centred on its own; the quieter action sits on the leading edge beside it.
+        ZStack {
+            HStack(spacing: 0) {
+                leading()
+                Spacer(minLength: 0)
+            }
+            VStack(spacing: Tokens.Space.xs) {
+                RecordButton(label: label == "Start" ? "Start recording" : label,
+                             hint: "Recording starts, then a \(Layout.countdownSeconds)-second countdown",
+                             action: action)
+                Text(label == "Start" ? "Start recording" : label)
+                    .font(Tokens.Typo.caption)
+                    .fontWeight(.semibold)
+                    .foregroundStyle(Tokens.Palette.ink)
+                    .fixedSize()
+                    .accessibilityHidden(true)
+            }
         }
     }
 
@@ -315,17 +320,18 @@ struct PerformOverlay: View {
         if let cameraTarget {
             switchPanel(cameraTarget)
         } else if let url {
-            doneCard(title: "Your trick is recorded.", message: finishedMessage) {
+            doneCard(title: "Your trick is recorded", message: finishedMessage) {
                 ShareLink(item: url, preview: SharePreview("Magic trick", image: Image(systemName: "video"))) {
                     Label("Save or share", systemImage: "square.and.arrow.up")
                         .frame(maxWidth: .infinity)
                 }
                 .primaryAction()
+                .environment(\.colorScheme, systemScheme)
                 betweenTakes
             }
             .sensoryFeedback(Tokens.Haptic.success, trigger: url)
         } else {
-            doneCard(title: "Performance finished.", message: Self.noVideoReason) {
+            doneCard(title: "Performance finished", message: Self.noVideoReason) {
                 betweenTakes
             }
         }
@@ -340,12 +346,17 @@ struct PerformOverlay: View {
 
     /// Redo, and the camera for the next take.
     private var betweenTakes: some View {
-        VStack(spacing: Tokens.Space.sm) {
-            cameraPicker
+        VStack(alignment: .leading, spacing: Tokens.Space.sm) {
             notes
             HStack(spacing: Tokens.Space.sm) {
                 SecondaryCapsule(title: "Redo", symbol: "arrow.counterclockwise", fills: true) { start() }
-                SecondaryCapsule(title: "Back to the scene", symbol: "square.grid.2x2", fills: true) { leave() }
+                // The camera for the next take, beside Redo.
+                LiveCameraButton(compact: true) {
+                    cameraError = nil
+                    cameraTarget = store.camera == .back ? .front : .back
+                }
+                SecondaryCapsule(title: "Done", symbol: "checkmark", fills: true) { leave() }
+                    .accessibilityHint("Back to the scene")
             }
         }
     }
@@ -359,12 +370,14 @@ struct PerformOverlay: View {
     }
 
     private func notRecorded(_ reason: String) -> some View {
-        doneCard(title: "Can't record.", message: reason) {
+        doneCard(title: "Can't record", message: reason) {
             Button("Try again", systemImage: "arrow.clockwise") { start() }
                 .primaryAction()
+                .environment(\.colorScheme, systemScheme)
             HStack(spacing: Tokens.Space.sm) {
-                SecondaryCapsule(title: "Perform without recording", symbol: "play", fills: true) { start(recording: false) }
-                SecondaryCapsule(title: "Back to the scene", symbol: "square.grid.2x2", fills: true) { leave() }
+                SecondaryCapsule(title: "Without recording", symbol: "play", fills: true) { start(recording: false) }
+                SecondaryCapsule(title: "Done", symbol: "checkmark", fills: true) { leave() }
+                    .accessibilityHint("Back to the scene")
             }
         }
     }
@@ -495,6 +508,7 @@ struct PerformOverlay: View {
 struct SecondaryCapsule: View {
     let title: String
     let symbol: String
+    /// Inside a card: fills its share of the row and draws no chrome of its own (no glass on glass).
     var fills = false
     let action: () -> Void
 
@@ -505,13 +519,20 @@ struct SecondaryCapsule: View {
                 .fontWeight(.semibold)
                 .foregroundStyle(Tokens.Palette.ink)
                 .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, Tokens.Space.md)
+                .fixedSize(horizontal: !fills, vertical: true)
+                .padding(.horizontal, fills ? Tokens.Space.xs : Tokens.Space.sm)
                 .frame(maxWidth: fills ? .infinity : nil, minHeight: Tokens.Space.touch)
                 .contentShape(Capsule())
         }
         .buttonStyle(.plain)
-        .cameraPanel(Capsule())
+        .modifier(CapsuleChrome(isOn: !fills))
+    }
+}
+
+private struct CapsuleChrome: ViewModifier {
+    let isOn: Bool
+    func body(content: Content) -> some View {
+        if isOn { content.cameraPanel(Capsule()) } else { content }
     }
 }
 

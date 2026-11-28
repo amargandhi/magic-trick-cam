@@ -69,7 +69,7 @@ struct SetupOverlay: View {
             .cameraPanel(Capsule())
             Spacer(minLength: 0)
             if step == .scene, cameraTarget == nil {
-                LiveCameraButton {
+                LiveCameraButton(compact: true) {
                     cameraError = nil
                     cameraTarget = store.camera == .back ? .front : .back
                 }
@@ -144,7 +144,8 @@ private struct MakeScenePanel: View {
 
             Button("Finish scene") { finish() }
                 .primaryAction()
-                .environment(\.colorScheme, buttonScheme)
+                // Matches the sheets when enabled; stays quiet on the dark panel while the scan runs.
+                .environment(\.colorScheme, store.scan == .ready ? buttonScheme : .dark)
                 .disabled(store.scan != .ready)
                 .accessibilityHint(store.scan == .ready ? "Goes on to adding objects and backgrounds"
                                    : "Available once the scene is ready")
@@ -223,53 +224,40 @@ private struct ScenePanel: View {
                 .scrollClipDisabled()
             }
 
-            HStack(alignment: .center, spacing: Tokens.Space.sm) {
-                Button(action: addMore) {
-                    Label(store.items.isEmpty ? "Add" : "Add more", systemImage: "plus")
-                        .font(Tokens.Typo.headline)
-                        .foregroundStyle(Tokens.Palette.ink)
-                        .padding(.horizontal, Tokens.Space.md)
-                        .frame(minHeight: Tokens.Space.touch)
-                        .contentShape(Capsule())
-                }
-                .buttonStyle(.plain)
-                .cameraPanel(Capsule())
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .accessibilityHint("Adds an object or a background to your scene")
-
-                VStack(spacing: Tokens.Space.xxs) {
-                    RecordButton(
-                        label: "Perform",
-                        hint: store.items.isEmpty ? "Add something to your scene first" : "Choose a camera, then record",
-                        isEnabled: !store.items.isEmpty,
-                        action: perform
-                    )
-                    Text("Perform")
-                        .font(Tokens.Typo.caption)
-                        .fontWeight(.semibold)
-                        .foregroundStyle(store.items.isEmpty ? Tokens.Palette.ink3 : Tokens.Palette.ink)
-                        .padding(.horizontal, Tokens.Space.sm)
-                        .padding(.vertical, Tokens.Space.xxs)
-                        .cameraPanel(Capsule())
-                        .accessibilityHidden(true)
-                }
-
-                Button { showsTests.toggle() } label: {
-                    Label("Test", systemImage: showsTests ? "hand.tap.fill" : "hand.tap")
-                        .font(Tokens.Typo.headline)
-                        .foregroundStyle(Tokens.Palette.ink)
-                        .padding(.horizontal, Tokens.Space.md)
-                        .frame(minHeight: Tokens.Space.touch)
-                        .contentShape(Capsule())
-                }
-                .buttonStyle(.plain)
-                .cameraPanel(Capsule())
-                .frame(maxWidth: .infinity, alignment: .trailing)
-                .accessibilityLabel(showsTests ? "Hide test triggers" : "Show test triggers")
-                .accessibilityHint("On-screen stand-ins for the Watch and AirPods gestures")
-                .accessibilityAddTraits(showsTests ? .isSelected : [])
+            HStack(spacing: Tokens.Space.sm) {
+                SecondaryCapsule(title: store.items.isEmpty ? "Add" : "Add more", symbol: "plus") { addMore() }
+                    .accessibilityHint("Adds an object or a background to your scene")
+                Spacer(minLength: 0)
+                SecondaryCapsule(title: "Test", symbol: showsTests ? "hand.tap.fill" : "hand.tap") { showsTests.toggle() }
+                    .accessibilityLabel(showsTests ? "Hide test triggers" : "Show test triggers")
+                    .accessibilityHint("On-screen stand-ins for the Watch and AirPods gestures")
+                    .accessibilityAddTraits(showsTests ? .isSelected : [])
             }
+
+            PerformButton(isEnabled: !store.items.isEmpty, action: perform)
         }
+    }
+}
+
+/// The scene's way into Perform: a labelled red button (the red is kept for recording), full width at the
+/// bottom edge, so it is never mistaken for the shutter that starts a take.
+private struct PerformButton: View {
+    let isEnabled: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Label(isEnabled ? "Perform" : "Add something to perform", systemImage: "record.circle")
+                .font(Tokens.Typo.headline)
+                .foregroundStyle(isEnabled ? Tokens.Palette.ink : Tokens.Palette.ink2)
+                .frame(maxWidth: .infinity, minHeight: Layout.performHeight)
+                .background(isEnabled ? Tokens.Palette.record : Tokens.Palette.ink3.opacity(Layout.chromeScrim),
+                            in: Capsule())
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .disabled(!isEnabled)
+        .accessibilityHint(isEnabled ? "Choose a camera, then record" : "Add an object or a background first")
     }
 }
 

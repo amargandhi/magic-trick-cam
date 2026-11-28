@@ -46,6 +46,7 @@ struct ItemFlow: Identifiable, Equatable {
 struct ItemFlowSheet: View {
     @Binding var flow: ItemFlow?
     @Environment(StageStore.self) private var store
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var detent: PresentationDetent = .medium
 
     var body: some View {
@@ -53,10 +54,14 @@ struct ItemFlowSheet: View {
             NavigationStack {
                 ItemFlowStep(flow: current, update: { flow = $0 }, close: close)
             }
+            // Steps slide forward and back, so the flow reads as one sequence; a cross-fade with Reduce Motion.
+            .animation(Tokens.Motion.resolved(reduceMotion: reduceMotion), value: current.step)
             .presentationDetents([Layout.placeDetent, .medium, .large], selection: $detent)
             .presentationBackgroundInteraction(.enabled(upThrough: .medium))
             .presentationBackground(Tokens.Palette.sheet)
             .interactiveDismissDisabled(current.step == .place)
+            // Dark like the camera chrome behind it, as in a pro camera app.
+            .environment(\.colorScheme, .dark)
             .onChange(of: current.step, initial: true) { _, step in
                 // Where stays short so the room shows; the choices get the whole sheet, so no row is cut off.
                 detent = step == .place ? Layout.placeDetent : .large
@@ -73,8 +78,14 @@ private struct ItemFlowStep: View {
     let close: () -> Void
     @Environment(StageStore.self) private var store
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     var body: some View {
         content
+            .id(flow.step)
+            .transition(reduceMotion ? .opacity
+                        : .asymmetric(insertion: .move(edge: .trailing).combined(with: .opacity),
+                                      removal: .move(edge: .leading).combined(with: .opacity)))
             .safeAreaInset(edge: .top, spacing: 0) { StepIndicator(flow: flow) }
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
@@ -82,12 +93,14 @@ private struct ItemFlowStep: View {
                 if canGoBack {
                     ToolbarItem(placement: .topBarLeading) {
                         Button("Back", systemImage: "chevron.backward") { back() }
+                            .tint(Tokens.Palette.ink)
                     }
                 }
                 // Close is always in the same place. Before anything is placed it cancels; after that it keeps
                 // the item as it is, like a swipe down.
                 ToolbarItem(placement: .topBarTrailing) {
                     Button(flow.itemID == nil ? "Cancel" : "Close", systemImage: "xmark") { close() }
+                        .tint(Tokens.Palette.ink)
                 }
             }
     }
@@ -151,7 +164,7 @@ private struct StepIndicator: View {
                     .font(Tokens.Typo.caption)
                     .foregroundStyle(Tokens.Palette.ink2)
             }
-            .padding(.horizontal, Tokens.Space.md)
+            .padding(.horizontal, Tokens.Space.lg)
             .padding(.vertical, Tokens.Space.xs)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Step \(index + 1) of \(steps.count), \(flow.step.title)")
@@ -169,8 +182,8 @@ private struct WhatStep: View {
     @State private var kind: ItemKind = .topHat
 
     var body: some View {
-        Form {
-            Section {
+        ScrollView {
+            VStack(alignment: .leading, spacing: Tokens.Space.md) {
                 Picker("Kind", selection: $showsBackdrops) {
                     Text("Objects").tag(false)
                     Text("Backgrounds").tag(true)
@@ -186,19 +199,20 @@ private struct WhatStep: View {
                     .font(Tokens.Typo.caption)
                     .foregroundStyle(Tokens.Palette.ink2)
                     .fixedSize(horizontal: false, vertical: true)
-            }
-            Section {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: Layout.trayChoiceWidth), spacing: Tokens.Space.sm, alignment: .top)],
+
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Tokens.Space.sm, alignment: .top),
+                                         count: Layout.kindColumns),
                           spacing: Tokens.Space.sm) {
                     ForEach(showsBackdrops ? ItemKind.backdrops : ItemKind.objects) { choice in
                         KindTile(kind: choice, isSelected: choice == kind) { kind = choice }
                     }
                 }
                 .sensoryFeedback(Tokens.Haptic.select, trigger: kind)
-                .listRowBackground(Color.clear)
-                .listRowInsets(EdgeInsets())
             }
+            .padding(.horizontal, Tokens.Space.lg)
+            .padding(.vertical, Tokens.Space.md)
         }
+        .background(Tokens.Palette.ground)
         .safeAreaInset(edge: .bottom) {
             Button(kind.isBackdrop ? "Add \(kind.title.lowercased())" : "Next: place it") { next() }
                 .primaryAction()
@@ -240,11 +254,11 @@ struct KindTile: View {
                     .symbolVariant(isSelected ? .fill : .none)
                     .foregroundStyle(isSelected ? AnyShapeStyle(accent.fill) : AnyShapeStyle(Tokens.Palette.ink))
                     .frame(maxWidth: .infinity, minHeight: Layout.propTile)
-                    .background(isSelected ? accent.soft : Tokens.Palette.soft,
+                    .background(isSelected ? accent.soft : Tokens.Palette.sheet,
                                 in: RoundedRectangle(cornerRadius: Tokens.Radius.glass / 2))
                     .overlay {
                         RoundedRectangle(cornerRadius: Tokens.Radius.glass / 2)
-                            .strokeBorder(isSelected ? accent.fill : Color.clear, lineWidth: Tokens.Stroke.selected * 2)
+                            .strokeBorder(isSelected ? accent.fill : Color.clear, lineWidth: Tokens.Stroke.selected)
                     }
                 Text(kind.title)
                     .font(Tokens.Typo.caption)
@@ -363,8 +377,6 @@ private struct ActionStep: View {
                             edit(item) { $0.effect = effect }
                         }
                     }
-                } footer: {
-                    Text("Switching it off plays the same action in reverse.")
                 }
                 if flow.isEditing { EditActions(itemID: item.id, close: close) }
             }
@@ -412,23 +424,17 @@ private struct TriggerStep: View {
                         gestureRow(gesture, item)
                     }
                 } header: {
-                    Text("Apple Watch")
-                } footer: {
-                    if !watchLive {
-                        Label("Your Watch isn't connected. You can still choose these, and rehearse with the test buttons.",
-                              systemImage: "applewatch.slash")
-                    }
+                    sectionHeader(watchLive ? "Apple Watch" : "Apple Watch · not connected")
                 }
                 Section {
                     ForEach([WristGesture.nod, .shake]) { gesture in
                         gestureRow(gesture, item)
                     }
                 } header: {
-                    Text("AirPods")
+                    sectionHeader(headLive ? "AirPods" : "AirPods · not connected")
                 } footer: {
-                    if !headLive {
-                        Label("Your AirPods aren't connected. You can still choose these, and rehearse with the test buttons.",
-                              systemImage: "airpods")
+                    if !watchLive || !headLive {
+                        Text("You can still choose these, and rehearse with Test on the scene.")
                     }
                 }
                 Section {
@@ -437,7 +443,7 @@ private struct TriggerStep: View {
                     // MOVES: record a custom wrist or head move, used by "My wrist move" and "My head move".
                     RecordMoveRow()
                 } header: {
-                    Text("My move")
+                    sectionHeader("My move")
                 } footer: {
                     Text("Record a move of your own once, then use it as a trigger.")
                 }
@@ -467,7 +473,7 @@ private struct TriggerStep: View {
                         .accessibilityValue(CueWords.seconds(delay))
                     }
                 } header: {
-                    Text("Linked")
+                    sectionHeader("Linked")
                 }
                 Section {
                     Toggle("Starts visible", isOn: Binding(
@@ -492,6 +498,13 @@ private struct TriggerStep: View {
         } else {
             ItemGone()
         }
+    }
+
+    private func sectionHeader(_ title: String) -> some View {
+        Text(title)
+            .font(Tokens.Typo.caption)
+            .foregroundStyle(Tokens.Palette.ink2)
+            .textCase(nil)
     }
 
     private func gestureRow(_ gesture: WristGesture, _ item: StageItem) -> some View {
@@ -552,6 +565,8 @@ private struct ChoiceRow: View {
         }
         .buttonStyle(.plain)
         .disabled(!isEnabled)
+        .listRowInsets(EdgeInsets(top: Tokens.Space.xxs, leading: Tokens.Space.xs,
+                                  bottom: Tokens.Space.xxs, trailing: Tokens.Space.md))
         .sensoryFeedback(Tokens.Haptic.select, trigger: isSelected)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(detail.map { "\(title). \($0)" } ?? title)
