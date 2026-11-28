@@ -1,6 +1,5 @@
 //  RecordMoveSheet.swift
-//  "Record my move": pick the remote, press Record, 3-2-1, one second of moving, then Save or Redo.
-//  Everything runs from the iPhone; `MoveRecorder` talks to the Watch or reads the AirPods.
+//  Pick the remote, press Record, then do the move after the countdown. The take saves automatically.
 
 import SwiftUI
 
@@ -15,7 +14,7 @@ struct RecordMoveSheet: View {
 
     private var isBusy: Bool {
         switch recorder.state {
-        case .countdown, .recording: true
+        case .countdown, .recording, .captured: true
         default: false
         }
     }
@@ -79,6 +78,7 @@ struct RecordMoveSheet: View {
         let detail = recorder.unavailableReason(option)
             ?? (recorder.hasMove(option) ? "Recorded" : "Not recorded")
         return Button {
+            if remote != option { recorder.cancel() }
             remote = option
         } label: {
             HStack(spacing: Tokens.Space.sm) {
@@ -117,7 +117,7 @@ struct RecordMoveSheet: View {
 
     @ViewBuilder
     private var stage: some View {
-        if !anyRemote {
+        if !anyRemote, recorder.state == .idle {
             message(
                 symbol: "dot.radiowaves.left.and.right",
                 title: "A remote is needed",
@@ -131,8 +131,8 @@ struct RecordMoveSheet: View {
                         symbol: remote.symbol,
                         title: recorder.hasMove(remote) ? "Record a new move" : "Teach it your move",
                         detail: remote == .watch
-                            ? "Press Record. After 3, 2, 1, do your wrist move once. You have one second."
-                            : "Press Record. After 3, 2, 1, do your head move once. You have one second."
+                            ? "Press Record. After 3, 2, 1, do your wrist move once. You have two seconds."
+                            : "Press Record. After 3, 2, 1, do your head move once. You have two seconds."
                     )
                     PrimaryButton("Record", systemImage: "record.circle") { recorder.record(remote) }
                         .disabled(!recorder.isAvailable(remote))
@@ -168,30 +168,24 @@ struct RecordMoveSheet: View {
                 .accessibilityLabel("Recording. Do your move now.")
 
             case .captured:
-                VStack(spacing: Tokens.Space.lg) {
-                    message(symbol: "checkmark.circle", title: "Got it", detail: "Save this move, or redo it if it wasn't quite right.")
-                    VStack(spacing: Tokens.Space.sm) {
-                        PrimaryButton("Save") { recorder.save() }
-                        PrimaryButton("Redo", systemImage: "arrow.counterclockwise", kind: .secondary) { recorder.redo() }
-                    }
-                }
+                ProgressView("Saving")
 
             case .tooStill:
                 VStack(spacing: Tokens.Space.lg) {
                     message(symbol: "tortoise", title: "Move more", detail: "That was too small to recognise. Try a bigger, sharper move.")
-                    PrimaryButton("Try again", systemImage: "arrow.counterclockwise") { recorder.redo() }
+                    PrimaryButton("Record again", systemImage: "arrow.counterclockwise") { recorder.redo() }
+                        .disabled(!recorder.isAvailable(remote))
                 }
 
             case .saved:
                 VStack(spacing: Tokens.Space.lg) {
                     message(
                         symbol: "checkmark.seal",
-                        title: "Saved as \(remote.gesture.title)",
-                        detail: "Pick it as a trigger in the cue editor. \(takesText)"
+                        title: "Saved",
+                        detail: "Pick \(remote.gesture.title) as a trigger in the cue editor."
                     )
-                    if recorder.canRecordAgain {
-                        PrimaryButton("Record it again to make it more reliable", kind: .quiet) { recorder.record(remote) }
-                    }
+                    PrimaryButton("Record again", kind: .secondary) { recorder.record(remote) }
+                        .disabled(!recorder.isAvailable(remote))
                 }
 
             case .failed(let reason):
@@ -202,11 +196,6 @@ struct RecordMoveSheet: View {
                 }
             }
         }
-    }
-
-    private var takesText: String {
-        let takes = recorder.takes(remote)
-        return takes == 1 ? "Recorded once." : "Recorded \(takes) times."
     }
 
     private func message(symbol: String, title: String, detail: String) -> some View {

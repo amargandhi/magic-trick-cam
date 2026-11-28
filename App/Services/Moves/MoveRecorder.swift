@@ -41,10 +41,6 @@ final class MoveRecorder {
     private let watchLink: WatchLink
     private let headLink: HeadLink
     @ObservationIgnored private var task: Task<Void, Never>?
-    @ObservationIgnored private var pendingTake: MoveMatcher.Take?
-    @ObservationIgnored private var hasPendingWatchTake = false
-    private var isExtra = false
-    private var isSavingWatchMove = false
 
     init(watchLink: WatchLink, headLink: HeadLink) {
         self.watchLink = watchLink
@@ -91,46 +87,27 @@ final class MoveRecorder {
     func hasMove(_ remote: MoveRemote) -> Bool { takes(remote) > 0 }
 
     var canRecordAgain: Bool {
-        guard state == .saved, let remote else { return false }
-        return takes(remote) < MoveMatcher.Tuning.maxTakes
+        state == .saved
     }
 
     func record(_ remote: MoveRemote) {
-        let extra = self.remote == remote && canRecordAgain
         cancel()
-        beginRecording(remote, isExtra: extra)
+        beginRecording(remote)
     }
 
     func save() {
-        guard case .captured = state, let remote, !isSavingWatchMove else { return }
-        switch remote {
-        case .airPods:
-            guard let pendingTake else { return }
-            let previous = isExtra ? headLink.storedHeadTakes : []
-            headLink.setHeadMove(takes: previous + [pendingTake])
-            self.pendingTake = nil
-            state = .saved
-        case .watch:
-            guard watchLink.send(.save) else {
-                state = .failed("Open Magic Trick Cam on your Apple Watch.")
-                return
-            }
-            isSavingWatchMove = true
-            task = Task { [weak self] in
-                try? await Task.sleep(for: .seconds(2))
-                guard let self, !Task.isCancelled, self.isSavingWatchMove else { return }
-                self.finishWatchSave()
-            }
+        // An older Watch may still wait for this command after capture.
+        guard case .captured = state, remote == .watch else { return }
+        if !watchLink.send(.save) {
+            finishCapture(as: .failed("Open Magic Trick Cam on your Apple Watch."))
         }
     }
 
     func redo() {
-        guard let remote, !isSavingWatchMove else { return }
-        let extra = isExtra
+        guard let remote else { return }
         switch state {
-        case .captured, .tooStill, .failed:
-            // A new Watch capture discards the pending take before its countdown.
-            beginRecording(remote, isExtra: extra)
+        case .tooStill, .failed, .saved:
+            record(remote)
         default: break
         }
     }
@@ -139,13 +116,7 @@ final class MoveRecorder {
         task?.cancel()
         task = nil
         if remote == .airPods { headLink.cancelMoveCapture() }
-        if remote == .watch, !isSavingWatchMove, isCapturing || hasPendingWatchTake {
-            watchLink.send(.redo)
-        }
-        pendingTake = nil
-        hasPendingWatchTake = false
-        isSavingWatchMove = false
-        isExtra = false
+        if remote == .watch, isCapturing { watchLink.send(.redo) }
         remote = nil
         state = .idle
     }
@@ -165,49 +136,49 @@ final class MoveRecorder {
 
     private var isCapturing: Bool {
         switch state {
-        case .countdown, .recording: true
+        case .countdown, .recording, .captured: true
         default: false
         }
     }
 
-    private func beginRecording(_ remote: MoveRemote, isExtra: Bool) {
-        task?.cancel()
-        task = nil
-        pendingTake = nil
+    private func beginRecording(_ remote: MoveRemote) {
         self.remote = remote
-        self.isExtra = isExtra
         if let reason = unavailableReason(remote) {
             state = .failed(reason)
             return
         }
 
-        let watchDeadline = ContinuousClock().now + .seconds(7)
-        if remote == .watch, !watchLink.send(isExtra ? .recordAnother : .record) {
-            state = .failed("Open Magic Trick Cam on your Apple Watch.")
+        state = .countdown(3)
+        if remote == .watch {
+            guard watchLink.send(.record) else {
+                state = .failed("Open Magic Trick Cam on your Apple Watch.")
+                return
+            }
+            task = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(3 + MoveMatcher.Tuning.takeDuration + 2))
+                guard let self, !Task.isCancelled, self.isCapturing else { return }
+                self.finishCapture(as: .failed("The Watch didn't answer. Open the Watch app and try again."))
+                self.watchLink.send(.redo)
+            }
             return
         }
-        hasPendingWatchTake = false
 
-        state = .countdown(3)
         task = Task { [weak self] in
             for count in (1...3).reversed() {
                 guard let self, !Task.isCancelled else { return }
-                guard case .countdown = self.state else { break }
-                self.state = .countdown(count)
-                UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                self.countdownFeedback(count)
                 try? await Task.sleep(for: .seconds(1))
             }
-            guard !Task.isCancelled, self?.isCapturing == true else { return }
+            guard !Task.isCancelled else { return }
             self?.startRecordingFeedback()
-            if remote == .airPods {
-                self?.headLink.captureMove { [weak self] take in self?.receiveHeadTake(take) }
-                return
-            }
-            try? await ContinuousClock().sleep(until: watchDeadline)
-            guard let self, !Task.isCancelled, self.isCapturing else { return }
-            self.state = .failed("The Watch didn't answer. Open the Watch app and try again.")
-            self.watchLink.send(.redo)
+            self?.headLink.captureMove { [weak self] take in self?.receiveHeadTake(take) }
         }
+    }
+
+    private func countdownFeedback(_ count: Int) {
+        guard case .countdown = state else { return }
+        state = .countdown(count)
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
     }
 
     private func startRecordingFeedback() {
@@ -219,36 +190,33 @@ final class MoveRecorder {
     private func receiveHeadTake(_ take: MoveMatcher.Take?) {
         guard remote == .airPods, state == .recording else { return }
         guard let take else {
-            state = .failed("No motion from the AirPods. Check they're in.")
+            finishCapture(as: .failed("No motion from the AirPods. Check they're in."))
             return
         }
         if MoveMatcher.isTooStill(take) {
             finishCapture(as: .tooStill)
         } else {
-            pendingTake = take
-            finishCapture(as: .captured(takes: (isExtra ? takes(.airPods) : 0) + 1))
+            headLink.setHeadMove(takes: [take])
+            finishCapture(as: .saved)
         }
     }
 
     private func receive(_ status: MoveStatus) {
         guard remote == .watch else { return }
         switch status {
-        case .countdown:
-            break   // The phone uses its own countdown and taps.
+        case .countdown(let count):
+            countdownFeedback(count)
         case .recording:
             startRecordingFeedback()
         case .captured where isCapturing:
-            hasPendingWatchTake = true
-            finishCapture(as: .captured(takes: (isExtra ? takes(.watch) : 0) + 1))
+            state = .captured(takes: 1)
+            save()
         case .tooStill where isCapturing:
             finishCapture(as: .tooStill)
-        case .saved(let takes) where takes > 0 && isSavingWatchMove:
-            finishWatchSave()
-        case .failed(let message) where isCapturing || isSavingWatchMove:
-            task?.cancel()
-            task = nil
-            isSavingWatchMove = false
-            state = .failed(message)
+        case .saved(let takes) where takes > 0 && isCapturing:
+            finishCapture(as: .saved)
+        case .failed(let message) where isCapturing:
+            finishCapture(as: .failed(message))
         default:
             break
         }
@@ -258,14 +226,12 @@ final class MoveRecorder {
         task?.cancel()
         task = nil
         state = result
-        UINotificationFeedbackGenerator().notificationOccurred(result == .tooStill ? .warning : .success)
-    }
-
-    private func finishWatchSave() {
-        task?.cancel()
-        task = nil
-        isSavingWatchMove = false
-        hasPendingWatchTake = false
-        state = .saved
+        let feedback: UINotificationFeedbackGenerator.FeedbackType
+        switch result {
+        case .saved: feedback = .success
+        case .tooStill: feedback = .warning
+        default: feedback = .error
+        }
+        UINotificationFeedbackGenerator().notificationOccurred(feedback)
     }
 }

@@ -38,6 +38,9 @@ struct StageScreen: View {
     @Environment(StageStore.self) private var store
     @State private var stage: AppStage = .makeScene
     @State private var performPhase: PerformOverlay.Phase = .ready
+    @Environment(WatchLink.self) private var watch
+    /// Set when the Watch's Start opened Perform from the scene, so the take begins without a tap here.
+    @State private var startedFromWatch = false
     @State private var flow: ItemFlow?
 
     var body: some View {
@@ -47,7 +50,11 @@ struct StageScreen: View {
 
             switch stage {
             case .perform:
-                PerformOverlay(initialPhase: performPhase) { stage = .scene; performPhase = .ready }
+                PerformOverlay(initialPhase: performPhase, startOnAppear: startedFromWatch) {
+                    stage = .scene
+                    performPhase = .ready
+                    startedFromWatch = false
+                }
                     .transition(.opacity)
             case .makeScene, .scene:
                 SetupOverlay(
@@ -70,6 +77,12 @@ struct StageScreen: View {
         .onChange(of: store.selection) { _, id in
             // The person tapped an item in the room: open its steps to edit it.
             if let id, flow == nil, stage == .scene, let item = store.item(id) { flow = .edit(item) }
+        }
+        .onChange(of: watch.performStartRequests) { _, _ in
+            // Start recording from the Watch while the scene is showing: open Perform and begin the take.
+            guard stage == .scene, flow == nil, !store.items.isEmpty else { return }
+            startedFromWatch = true
+            stage = .perform
         }
         .renderSignal(.stage)
         .renderSignal(.scene)

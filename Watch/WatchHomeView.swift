@@ -89,6 +89,16 @@ struct WatchHomeView: View {
 
     private var record: some View {
         VStack {
+            Button {
+                sensors.recordMyMove()
+            } label: {
+                Text(sensors.moveResult == .tooStill ? "Record again" : "Record my move")
+                    .font(.headline)
+                    .frame(maxWidth: .infinity, minHeight: 44)
+            }
+            .buttonStyle(.bordered)
+            .disabled(sensors.moveCountdown != nil || sensors.isRecordingMove)
+
             Text(recordStatus)
                 .font(.footnote)
                 .foregroundStyle(.secondary)
@@ -131,10 +141,25 @@ struct WatchHomeView: View {
     private var moveCaptureStatus: some View {
         Group {
             if let count = sensors.moveCountdown {
-                Text("Get ready… \(count)")
+                Text("\(count)")
+                    .font(.largeTitle)
                     .monospacedDigit()
+                    .accessibilityLabel("Get ready, \(count)")
             } else if sensors.isRecordingMove {
-                Text("Recording your move")
+                VStack {
+                    Text("Go")
+                        .font(.largeTitle)
+                    ProgressView(value: sensors.moveProgress)
+                        .progressViewStyle(.linear)
+                        .accessibilityLabel("Recording progress")
+                }
+            } else {
+                switch sensors.moveResult {
+                case .saved: Text("Saved")
+                case .tooStill: Text("Move more")
+                case .failed(let reason): Text(reason)
+                default: EmptyView()
+                }
             }
         }
         .font(.footnote)

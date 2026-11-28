@@ -18,3 +18,6 @@ Config/Secrets.xcconfig
 
 # Local device notes (hold a device identifier): never commit
 prompts/device-setup-codex.md
+
+# The owner's show kit: holds Apple sample models whose reuse terms are unconfirmed. Keep it out of the repo.
+stage-props/show-kit/

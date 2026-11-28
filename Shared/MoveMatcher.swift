@@ -8,22 +8,23 @@ nonisolated struct MoveMatcher: Sendable {
         /// Samples per second for stored takes and approximately for live motion.
         static let sampleRate = 25.0
         /// Duration of a recording in seconds.
-        static let takeDuration = 1.0
+        static let takeDuration = 2.0
+        static let sampleCount = Int(sampleRate * takeDuration)
         /// Maximum number of saved examples for a move.
         static let maxTakes = 3
         /// Rates below this magnitude in rad/s count as still.
         static let stillRate = 0.6
-        /// Minimum number of moving samples in a take.
-        static let minMovingSamples = 5
+        /// A move still needs at least 0.2 seconds of motion within the recording.
+        static let minMovingSamples = Int(0.2 * sampleRate)
         /// Maximum DTW offset as a fraction of the longer sequence, extended for unequal lengths.
         static let band = 0.3
-        /// Live window lengths to try as fractions of the saved take length.
+        /// Fractions of the active motion length to compare within the live window.
         static let windowScales = [0.8, 1.0, 1.25]
-        /// Minimum live mean magnitude as a fraction of the saved take's mean magnitude.
+        /// Compare mean magnitudes over active motion so idle time doesn't dilute the gate.
         static let energyRatio = 0.5
         /// Multiplier for the largest DTW distance between saved takes.
         static let spreadScale = 1.6
-        /// Single-take distance limit as a fraction of the take's mean magnitude.
+        /// Single-take limit as a fraction of active mean magnitude. DTW is averaged per step.
         static let singleTakeFraction = 0.3
         /// Bounds on the multi-take distance limit as fractions of the mean take magnitude.
         static let minThresholdFraction = 0.15
@@ -40,18 +41,23 @@ nonisolated struct MoveMatcher: Sendable {
     /// Best distance on the latest comparison, as a fraction of the firing threshold.
     private(set) var lastDistance: Double?
 
+    private let activeTakes: [Take]
     private let takeEnergies: [Double]
-    private let bufferLimit: Int
     private var buffer: Take = []
     private var lastAccepted: Double?
     private var quietUntil = -Double.infinity
 
     init(takes: [Take] = []) {
-        let trimmed = Array(takes.map(Self.trim).filter { !Self.isTooStill($0) }.suffix(Tuning.maxTakes))
+        let recordings = takes.map { take in
+            let samples = Array(take.prefix(Tuning.sampleCount))
+            // Older saves contain only the trimmed motion. Pad them without stretching the gesture.
+            return samples + Array(repeating: [0.0, 0.0, 0.0], count: Tuning.sampleCount - samples.count)
+        }
+        self.takes = Array(recordings.filter { !Self.isTooStill($0) }.suffix(Tuning.maxTakes))
+        let trimmed = self.takes.map(Self.trim)
+        activeTakes = trimmed
         let energies = trimmed.map(Self.meanMagnitude)
-        self.takes = trimmed
         takeEnergies = energies
-        bufferLimit = Self.windowLength(trimmed.map(\.count).max() ?? 0, scale: Tuning.windowScales.max() ?? 1)
 
         if trimmed.count >= 2 {
             var spread = 0.0
@@ -128,12 +134,12 @@ nonisolated struct MoveMatcher: Sendable {
         if let lastAccepted, time - lastAccepted < Tuning.liveIntervalFraction / Tuning.sampleRate { return false }
         lastAccepted = time
         buffer.append([x, y, z])
-        if buffer.count > bufferLimit { buffer.removeFirst() }
+        if buffer.count > Tuning.sampleCount { buffer.removeFirst() }
 
         var best = Double.infinity
-        for (take, energy) in zip(takes, takeEnergies) {
+        for (take, energy) in zip(activeTakes, takeEnergies) {
             for scale in Tuning.windowScales {
-                let count = Self.windowLength(take.count, scale: scale)
+                let count = min(Tuning.sampleCount, Self.windowLength(take.count, scale: scale))
                 guard buffer.count >= count else { continue }
                 let window = Array(buffer.suffix(count))
                 guard Self.meanMagnitude(window) >= energy * Tuning.energyRatio else { continue }

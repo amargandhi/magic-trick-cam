@@ -40,7 +40,7 @@ struct MoveMatcherTests {
     }
 
     private static func recording(gain: Double = 1) -> MoveMatcher.Take {
-        MoveMatcher.resample(signal(seconds: 1, starts: [0.2], gain: gain))
+        MoveMatcher.resample(signal(seconds: 2, starts: [0.2], gain: gain))
     }
 
     private static func fires(_ samples: [Sample], takes: [MoveMatcher.Take] = [MoveMatcherTests.recording()]) -> Int {
@@ -75,9 +75,28 @@ struct MoveMatcherTests {
     }
 
     @Test func tooStillRecordingIsRejected() {
-        let take = MoveMatcher.resample(Self.signal(seconds: 1))
+        let take = MoveMatcher.resample(Self.signal(seconds: 2))
         #expect(MoveMatcher.isTooStill(take))
         #expect(!MoveMatcher(takes: [take]).hasMove)
+    }
+
+    @Test func moveInTheSecondSecondStillMatches() {
+        let take = MoveMatcher.resample(Self.signal(seconds: 2, starts: [1.3]))
+        #expect(MoveMatcher(takes: [take]).takes == [take])
+        #expect(Self.fires(Self.signal(seconds: 2, starts: [0.5]), takes: [take]) == 1)
+    }
+
+    @Test func legacyTrimmedTakeStillMatches() {
+        let legacy = MoveMatcher.trim(Self.recording())
+        let matcher = MoveMatcher(takes: [legacy])
+        #expect(matcher.takes.first?.count == 50)
+        #expect(Self.fires(Self.signal(seconds: 2, starts: [0.5]), takes: matcher.takes) == 1)
+    }
+
+    @Test func motionAcrossBothSecondsMatches() {
+        let take = MoveMatcher.resample(Self.signal(seconds: 2, starts: [0.05], speed: 0.31))
+        #expect(MoveMatcher.trim(take).count > 25)
+        #expect(Self.fires(Self.signal(seconds: 3, starts: [0.5], speed: 0.31), takes: [take]) == 1)
     }
 
     @Test func threeTakesMatchAFourthVariant() {
@@ -94,11 +113,13 @@ struct MoveMatcherTests {
             (2.00, [0, 0, 0]),
             (2.03, [3, 6, 9]),
             (2.07, [7, 14, 21]),
-            (3.00, [100, 200, 300])
+            (3.00, [100, 200, 300]),
+            (4.00, [200, 400, 600])
         ])
-        #expect(take.count == 25)
+        #expect(take.count == 50)
         #expect(take.first == [0, 0, 0])
         #expect(abs(take[1][0] - 4) < 0.000_001)
         #expect(abs(take[24][2] - 288) < 0.000_001)
+        #expect(abs(take[49][2] - 588) < 0.000_001)
     }
 }

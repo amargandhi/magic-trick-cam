@@ -25,7 +25,11 @@ struct PerformOverlay: View {
     /// The take was armed for the Watch, so the video starts with the wait before the countdown.
     @State private var armedTake = false
 
-    init(initialPhase: Phase = .ready, backToSetup: @escaping () -> Void) {
+    /// True when the Watch's Start opened this screen: begin the take as soon as it appears.
+    private let startOnAppear: Bool
+
+    init(initialPhase: Phase = .ready, startOnAppear: Bool = false, backToSetup: @escaping () -> Void) {
+        self.startOnAppear = startOnAppear
         self.backToSetup = backToSetup
         _phase = State(initialValue: initialPhase)
     }
@@ -82,6 +86,10 @@ struct PerformOverlay: View {
         .animation(Tokens.Motion.resolved(reduceMotion: reduceMotion), value: cameraTarget)
         .animation(Tokens.Motion.resolved(reduceMotion: reduceMotion), value: cameraError)
         .onDisappear { run?.cancel() }
+        .task {
+            // The Watch's Start was pressed while the scene was showing: start as if Start were pressed here.
+            if startOnAppear, phase == .ready { start() }
+        }
         .onChange(of: watch.performStartRequests) { _, _ in watchStart() }
         .onChange(of: watch.performStopRequests) { _, _ in
             if case .recording = phase { stop() }

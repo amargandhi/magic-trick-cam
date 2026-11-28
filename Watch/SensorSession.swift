@@ -31,6 +31,8 @@ final class SensorSession {
     private(set) var lastPerformRequest: Bool?
     private(set) var lastPerformDropped = false
     private(set) var moveCountdown: Int?
+    private(set) var moveProgress = 0.0
+    private(set) var moveResult: MoveStatus?
     private(set) var wristMoveTakes = 0
 
     private let healthStore = HKHealthStore()
@@ -43,7 +45,6 @@ final class SensorSession {
     @ObservationIgnored private var moveTask: Task<Void, Never>?
     @ObservationIgnored private var moveSamples: [(time: Double, rate: [Double])] = []
     @ObservationIgnored private var moveIsExtra = false
-    @ObservationIgnored private var pendingMove: (take: MoveMatcher.Take, isExtra: Bool)?
     /// Identifies this app run; with `sequence` it lets the iPhone ignore a gesture it has already handled.
     private let source = UUID()
     private var sequence = 0
@@ -86,6 +87,7 @@ final class SensorSession {
             moveMatcher.reset()
             startMotion()
             startSending()
+            moveResult = nil
             state = .running
         } catch {
             tearDown()
@@ -164,8 +166,9 @@ final class SensorSession {
 
         if isRecordingMove {
             moveSamples.append((data.timestamp, [r.x, r.y, r.z]))
-            if let first = moveSamples.first, data.timestamp - first.time >= MoveMatcher.Tuning.takeDuration {
-                finishMoveCapture()
+            if let first = moveSamples.first {
+                moveProgress = min(1, (data.timestamp - first.time) / MoveMatcher.Tuning.takeDuration)
+                if moveProgress >= 1 { finishMoveCapture() }
             }
         } else if moveMatcher.process(x: r.x, y: r.y, z: r.z, time: data.timestamp) {
             fire(.wristMove)
@@ -194,25 +197,35 @@ final class SensorSession {
 
     // MARK: Move recording
 
+    func recordMyMove() {
+        guard moveTask == nil else { return }
+        guard isRunning else {
+            moveResult = .failed("Press Start first")
+            WKInterfaceDevice.current().play(.failure)
+            return
+        }
+        recordMove(isExtra: false)
+    }
+
     private func handle(_ command: MoveCommand) {
         switch command {
         case .record, .recordAnother:
             discardMoveCapture()
             recordMove(isExtra: command == .recordAnother)
         case .save:
-            guard let pendingMove else { return }
-            self.pendingMove = nil
-            let takes = pendingMove.isExtra ? moveMatcher.takes + [pendingMove.take] : [pendingMove.take]
-            saveMove(takes)
+            // Older phones may still ask to save. A completed take is already stored.
+            if moveTask == nil, wristMoveTakes > 0 { link.send(.saved(takes: wristMoveTakes)) }
         case .redo:
             discardMoveCapture()
         case .clear:
             discardMoveCapture()
+            moveResult = nil
             saveMove([])
         }
     }
 
     private func recordMove(isExtra: Bool) {
+        moveResult = nil
         moveTask = Task { [weak self] in
             for count in (1...3).reversed() {
                 guard let self, !Task.isCancelled else { return }
@@ -222,21 +235,18 @@ final class SensorSession {
                 try? await Task.sleep(for: .seconds(1))
             }
             guard !Task.isCancelled, self?.beginMoveCapture(isExtra: isExtra) == true else { return }
-            try? await Task.sleep(for: .milliseconds(2_500))
+            try? await Task.sleep(for: .seconds(MoveMatcher.Tuning.takeDuration + 0.5))
             guard !Task.isCancelled, let self else { return }
             self.discardMoveCapture()
-            WKInterfaceDevice.current().play(.stop)
-            WKInterfaceDevice.current().play(.failure)
-            self.link.send(.failed("No motion from the Watch. Keep the Watch app open and try again."))
+            self.reportMove(.failed("No motion from the Watch. Keep the Watch app open and try again."), haptic: .failure)
         }
     }
 
     private func beginMoveCapture(isExtra: Bool) -> Bool {
         moveCountdown = nil
         guard motion.isDeviceMotionAvailable else {
-            moveTask = nil
-            WKInterfaceDevice.current().play(.failure)
-            link.send(.failed("Motion is unavailable on this Watch."))
+            discardMoveCapture()
+            reportMove(.failed("Motion is unavailable on this Watch."), haptic: .failure)
             return false
         }
         moveIsExtra = isExtra
@@ -252,25 +262,29 @@ final class SensorSession {
         let take = MoveMatcher.resample(moveSamples)
         let isExtra = moveIsExtra
         discardMoveCapture()
-        WKInterfaceDevice.current().play(.stop)
         if MoveMatcher.isTooStill(take) {
-            WKInterfaceDevice.current().play(.failure)
-            link.send(.tooStill)
+            reportMove(.tooStill, haptic: .failure)
         } else {
-            pendingMove = (take, isExtra)
+            saveMove(isExtra ? moveMatcher.takes + [take] : [take])
+            moveResult = .saved(takes: wristMoveTakes)
             WKInterfaceDevice.current().play(.success)
-            link.send(.captured)
         }
+    }
+
+    private func reportMove(_ result: MoveStatus, haptic: WKHapticType) {
+        moveResult = result
+        WKInterfaceDevice.current().play(haptic)
+        link.send(result)
     }
 
     private func discardMoveCapture() {
         moveTask?.cancel()
         moveTask = nil
         moveCountdown = nil
+        moveProgress = 0
         if isRecordingMove, !isRunning { motion.stopDeviceMotionUpdates() }
         isRecordingMove = false
         moveSamples.removeAll(keepingCapacity: true)
-        pendingMove = nil
     }
 
     private func saveMove(_ takes: [MoveMatcher.Take]) {

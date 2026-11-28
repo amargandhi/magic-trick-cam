@@ -103,7 +103,7 @@ final class HeadLink {
         finishMoveCapture(nil)
     }
 
-    /// Captures one second of motion starting at the next sample.
+    /// Captures two seconds of motion starting at the next sample.
     func captureMove(completion: @escaping (MoveMatcher.Take?) -> Void) {
         guard moveCompletion == nil else {
             completion(nil)
@@ -117,7 +117,7 @@ final class HeadLink {
     private func scheduleMoveTimeout() {
         moveTimeout?.cancel()
         moveTimeout = Task { [weak self] in
-            try? await Task.sleep(for: .milliseconds(2_500))
+            try? await Task.sleep(for: .seconds(MoveMatcher.Tuning.takeDuration + 0.5))
             guard !Task.isCancelled else { return }
             self?.finishMoveCapture(nil)
         }
