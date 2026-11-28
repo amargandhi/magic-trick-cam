@@ -1,5 +1,6 @@
 //  WatchLink.swift
-//  The iPhone end of the Watch stream. Views read `latest`, `history` and `status(at:)`.
+//  The iPhone end of the Watch stream. Gestures arrive at once in their own messages and go to `onGesture`.
+//  Views read `latest`, `lastGesture`, `gestureCounts` and `status(at:)`.
 //  Demo data is an honest stand-in for the simulator or a missing Watch, and the screen always says when it's on.
 
 import Foundation
@@ -22,20 +23,28 @@ final class WatchLink {
     private(set) var latest: SensorFrame?
     /// The last 30 seconds, oldest first.
     private(set) var history: [SensorFrame] = []
-    private(set) var flickCount = 0
+    /// The most recent gesture, live or (when `isDemo`) sample.
+    private(set) var lastGesture: GestureEvent?
+    /// Gestures received since launch (or since demo data was switched on or off).
+    private(set) var gestureCounts: [WristGesture: Int] = [:]
     private(set) var isPaired = false
     private(set) var isAppInstalled = false
     private(set) var isDemo = false
-    /// Called once for each gesture the Watch reports (never for demo data). The app points this at the stage.
+    /// Called on the main actor once for each gesture the Watch sends (never for demo data). The app points this at the stage.
     @ObservationIgnored var onGesture: ((WristGesture) -> Void)?
 
     private let receiver = WatchReceiver()
     private var demoTask: Task<Void, Never>?
+    /// The highest gesture sequence handled from each Watch app run.
+    private var handledSequence: [UUID: Int] = [:]
     private let historyLimit = 150   // 30 s at 5 frames a second
     private let staleAfter: TimeInterval = 3
+    /// A gesture older than this on arrival is dropped: a late cue is worse than a missed one.
+    private let maxGestureAge: TimeInterval = 2
 
     init() {
         receiver.onFrame = { [weak self] frame in self?.receive(frame, fromDemo: false) }
+        receiver.onGesture = { [weak self] event in self?.receive(event, fromDemo: false) }
         receiver.onPairing = { [weak self] paired, installed in
             self?.isPaired = paired
             self?.isAppInstalled = installed
@@ -52,18 +61,19 @@ final class WatchLink {
         if !receiver.isSupported { return .unsupported }
         if !isPaired { return .notPaired }
         if !isAppInstalled { return .appNotInstalled }
-        if let latest, now.timeIntervalSince(latest.date) < staleAfter { return .live }
+        if let latest, latest.isArmed, now.timeIntervalSince(latest.date) < staleAfter { return .live }
         return .waiting
     }
 
-    var heartRates: [Double] { history.compactMap(\.heartRate) }
-    var intensities: [Double] { history.map(\.intensity) }
+    func count(of gesture: WristGesture) -> Int { gestureCounts[gesture, default: 0] }
 
     func setDemo(_ on: Bool) {
         guard on != isDemo else { return }
         isDemo = on
         history.removeAll()
         latest = nil
+        lastGesture = nil
+        gestureCounts = [:]
         demoTask?.cancel()
         demoTask = on ? Task { [weak self] in await self?.runDemo() } : nil
     }
@@ -73,29 +83,35 @@ final class WatchLink {
         latest = frame
         history.append(frame)
         if history.count > historyLimit { history.removeFirst(history.count - historyLimit) }
-        if frame.gesture == .flick { flickCount += 1 }
-        if let gesture = frame.gesture, !fromDemo { onGesture?(gesture) }
     }
 
-    /// A resting heart rate that drifts and climbs with bursts of movement, and a flick every few seconds.
+    private func receive(_ event: GestureEvent, fromDemo: Bool) {
+        guard fromDemo == isDemo else { return }
+        // Never deliver the same gesture twice, nor one older than a gesture already handled.
+        if let handled = handledSequence[event.source], event.sequence <= handled { return }
+        handledSequence[event.source] = event.sequence
+        if !fromDemo, Date.now.timeIntervalSince(event.date) > maxGestureAge { return }
+        lastGesture = event
+        gestureCounts[event.gesture, default: 0] += 1
+        if !fromDemo { onGesture?(event.gesture) }
+    }
+
+    /// Sample angles that sway, and a sample raise or turn every few seconds. Never reaches `onGesture`.
     private func runDemo() async {
-        var bpm = 72.0
         var tick = 0
+        let source = UUID()
         while !Task.isCancelled {
             tick += 1
-            let burst = (tick / 25) % 3 == 1                     // 5 s of movement every 15 s
-            let intensity = burst ? Double.random(in: 0.25...0.6) : Double.random(in: 0.01...0.05)
-            bpm += (burst ? 0.5 : -0.25) + Double.random(in: -0.4...0.4)
-            bpm = min(max(bpm, 64), 128)
             let frame = SensorFrame(
                 date: .now,
-                heartRate: tick > 5 ? bpm : nil,                 // like the real Watch, the first reading takes a moment
-                intensity: intensity,
-                pitch: sin(Double(tick) / 20) * 0.6,
-                roll: cos(Double(tick) / 27) * 0.4,
-                gesture: tick % 35 == 0 ? .flick : nil
+                intensity: Double.random(in: 0.01...0.05),
+                elevation: sin(Double(tick) / 20) * 0.6,
+                roll: cos(Double(tick) / 27) * 0.4
             )
             receive(frame, fromDemo: true)
+            if tick % 35 == 0 {
+                receive(GestureEvent(source: source, sequence: tick, gesture: tick % 70 == 0 ? .turn : .raise, date: .now), fromDemo: true)
+            }
             try? await Task.sleep(for: .milliseconds(200))
         }
     }
@@ -104,6 +120,7 @@ final class WatchLink {
 /// WatchConnectivity calls back on a background queue; this decodes there and hands values to the main actor.
 nonisolated final class WatchReceiver: NSObject, WCSessionDelegate, @unchecked Sendable {
     var onFrame: (@MainActor (SensorFrame) -> Void)?
+    var onGesture: (@MainActor (GestureEvent) -> Void)?
     var onPairing: (@MainActor (Bool, Bool) -> Void)?
 
     var isSupported: Bool { WCSession.isSupported() }
@@ -115,6 +132,11 @@ nonisolated final class WatchReceiver: NSObject, WCSessionDelegate, @unchecked S
     }
 
     private func deliver(_ message: [String: Any]) {
+        if let event = WatchMessage.decodeGesture(message) {
+            let handler = onGesture
+            Task { @MainActor in handler?(event) }
+            return
+        }
         guard let frame = WatchMessage.decodeFrame(message) else { return }
         let handler = onFrame
         Task { @MainActor in handler?(frame) }
@@ -133,7 +155,11 @@ nonisolated final class WatchReceiver: NSObject, WCSessionDelegate, @unchecked S
 
     func sessionWatchStateDidChange(_ session: WCSession) { publishPairing(session) }
     func session(_ session: WCSession, didReceiveMessage message: [String: Any]) { deliver(message) }
-    func session(_ session: WCSession, didReceiveApplicationContext applicationContext: [String: Any]) { deliver(applicationContext) }
+    // Application context only ever holds a frame (gestures are never queued), so no gesture can arrive late this way.
+    func session(_ session: WCSession, didReceiveApplicationContext applicationContext: [String: Any]) {
+        guard WatchMessage.decodeGesture(applicationContext) == nil else { return }
+        deliver(applicationContext)
+    }
     func sessionDidBecomeInactive(_ session: WCSession) {}
     func sessionDidDeactivate(_ session: WCSession) { session.activate() }   // after switching Watches
 }
