@@ -79,12 +79,6 @@ struct CueEditor: View {
     @Environment(\.dismiss) private var dismiss
     @State private var tries = 0
 
-    /// What the picker shows: one of the three gestures, or "Another item".
-    private enum Trigger: Hashable {
-        case gesture(WristGesture)
-        case another
-    }
-
     var body: some View {
         if let item = store.item(itemID) {
             form(item)
@@ -106,16 +100,20 @@ struct CueEditor: View {
             }
 
             Section("Switches on and off with") {
-                Picker("Trigger", selection: triggerBinding(item, leaders: leaders)) {
-                    ForEach(WristGesture.triggers) { gesture in
-                        Label(gesture.title, systemImage: gesture.symbol).tag(Trigger.gesture(gesture))
+                triggerGroup("Watch", symbol: "applewatch", gestures: WristGesture.triggers.filter { !$0.needsAirPods }, item: item)
+                triggerGroup("AirPods", symbol: "airpods", gestures: WristGesture.triggers.filter(\.needsAirPods), item: item)
+
+                VStack(alignment: .leading, spacing: Tokens.Space.xs) {
+                    groupTitle("Linked", symbol: "link")
+                    CueChip(title: leaders.isEmpty ? "Another item (place one first)" : "Another item",
+                            symbol: "link",
+                            isSelected: { if case .follows = item.start { true } else { false } }(),
+                            isEnabled: !leaders.isEmpty) {
+                        if let first = leaders.first, case .gesture = item.start {
+                            update { $0.start = .follows(first.id, delay: 0.5) }
+                        }
                     }
-                    Label("Another item", systemImage: "link")
-                        .tag(Trigger.another)
-                        .selectionDisabled(leaders.isEmpty)
                 }
-                .pickerStyle(.inline)
-                .labelsHidden()
 
                 if case let .follows(leader, delay) = item.start {
                     Picker("Follows", selection: Binding(
@@ -141,6 +139,8 @@ struct CueEditor: View {
                     .accessibilityLabel("Delay")
                     .accessibilityValue(CueWords.seconds(delay))
                 }
+
+                // MOVES: the record-my-move row goes here
             }
 
             Section {
@@ -152,18 +152,31 @@ struct CueEditor: View {
                     .font(Tokens.Typo.caption)
             }
 
-            if item.kind.isBackdrop {
-                Section("Effect") {
+            Section("Effect") {
+                if item.kind.isBackdrop {
                     Text("A background fades in and out.")
                         .font(Tokens.Typo.body)
                         .foregroundStyle(Tokens.Palette.ink2)
                         .fixedSize(horizontal: false, vertical: true)
-                }
-            } else {
-                Section("Effect") {
-                    ForEach(Effect.allCases) { effect in
-                        effectRow(effect, selected: item.effect == effect)
+                } else {
+                    VStack(alignment: .leading, spacing: Tokens.Space.sm) {
+                        ChipFlow(spacing: Tokens.Space.xs) {
+                            ForEach(Effect.allCases) { effect in
+                                CueChip(title: effect.isAvailable ? effect.title : "\(effect.title) (later)",
+                                        symbol: effect.chipSymbol,
+                                        isSelected: item.effect == effect,
+                                        isEnabled: effect.isAvailable) {
+                                    update { $0.effect = effect }
+                                }
+                                .accessibilityHint(effect.detail)
+                            }
+                        }
+                        Text(item.effect.detail)
+                            .font(Tokens.Typo.caption)
+                            .foregroundStyle(Tokens.Palette.ink2)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
+                    .padding(.vertical, Tokens.Space.xxs)
                 }
             }
 
@@ -189,37 +202,27 @@ struct CueEditor: View {
         }
     }
 
-    /// One effect: title, a line saying what it looks like, and a tick or "Later". One button, one target.
-    private func effectRow(_ effect: Effect, selected: Bool) -> some View {
-        Button {
-            update { $0.effect = effect }
-        } label: {
-            HStack(alignment: .firstTextBaseline, spacing: Tokens.Space.sm) {
-                VStack(alignment: .leading, spacing: Tokens.Space.xxs) {
-                    Text(effect.title)
-                        .font(Tokens.Typo.body)
-                        .foregroundStyle(effect.isAvailable ? Tokens.Palette.ink : Tokens.Palette.ink3)
-                    Text(effect.detail)
-                        .font(Tokens.Typo.caption)
-                        .foregroundStyle(effect.isAvailable ? Tokens.Palette.ink2 : Tokens.Palette.ink3)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                Spacer(minLength: 0)
-                if !effect.isAvailable {
-                    Text("Later").font(Tokens.Typo.caption).foregroundStyle(Tokens.Palette.ink3)
-                } else if selected {
-                    Image(systemName: "checkmark").foregroundStyle(.tint)
+    private func groupTitle(_ title: String, symbol: String) -> some View {
+        Label(title, systemImage: symbol)
+            .font(Tokens.Typo.caption)
+            .foregroundStyle(Tokens.Palette.ink2)
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    /// One remote's gestures as chips, under the remote's name.
+    private func triggerGroup(_ title: String, symbol: String, gestures: [WristGesture], item: StageItem) -> some View {
+        VStack(alignment: .leading, spacing: Tokens.Space.xs) {
+            groupTitle(title, symbol: symbol)
+            ChipFlow(spacing: Tokens.Space.xs) {
+                ForEach(gestures) { gesture in
+                    CueChip(title: gesture.title, symbol: gesture.symbol,
+                            isSelected: item.start == .gesture(gesture)) {
+                        update { $0.start = .gesture(gesture) }
+                    }
                 }
             }
-            .frame(maxWidth: .infinity, minHeight: Tokens.Space.touch, alignment: .leading)
-            .contentShape(Rectangle())
         }
-        .disabled(!effect.isAvailable)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(effect.isAvailable
-                            ? "\(effect.title). \(effect.detail)"
-                            : "\(effect.title), later. \(effect.detail)")
-        .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
+        .padding(.vertical, Tokens.Space.xxs)
     }
 
     private func binding<Value>(_ path: WritableKeyPath<StageItem, Value>, _ fallback: StageItem) -> Binding<Value> {
@@ -234,22 +237,74 @@ struct CueEditor: View {
         change(&item)
         store.update(item)
     }
+}
 
-    private func triggerBinding(_ item: StageItem, leaders: [StageItem]) -> Binding<Trigger> {
-        Binding(
-            get: {
-                switch item.start {
-                case .gesture(let gesture): .gesture(gesture)
-                case .follows: .another
-                }
-            },
-            set: { choice in
-                switch choice {
-                case .gesture(let gesture): update { $0.start = .gesture(gesture) }
-                case .another:
-                    if let first = leaders.first { update { $0.start = .follows(first.id, delay: 0.5) } }
-                }
-            }
-        )
+// MARK: Chips
+
+/// A compact choice: symbol and title in a capsule. Selected: accent fill with the accent's label colour.
+struct CueChip: View {
+    let title: String
+    let symbol: String
+    let isSelected: Bool
+    var isEnabled = true
+    let action: () -> Void
+    @Environment(\.kitAccent) private var accent
+
+    var body: some View {
+        Button(action: action) {
+            Label(title, systemImage: symbol)
+                .font(Tokens.Typo.subhead)
+                .fontWeight(isSelected ? .semibold : .regular)
+                .foregroundStyle(isSelected ? accent.on : (isEnabled ? Tokens.Palette.ink : Tokens.Palette.ink3))
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, Tokens.Space.sm)
+                .frame(minHeight: Tokens.Space.touch)
+                .background(isSelected ? accent.fill : Color.clear, in: Capsule())
+                .overlay { Capsule().strokeBorder(isSelected ? Color.clear : Tokens.Palette.line, lineWidth: Tokens.Stroke.border) }
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .disabled(!isEnabled)
+        .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
+    }
+}
+
+/// Lays chips out in rows, wrapping to the next row when one is full (so large text never truncates).
+struct ChipFlow: SwiftUI.Layout {
+    let spacing: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? .infinity
+        var x: CGFloat = 0, y: CGFloat = 0, rowHeight: CGFloat = 0, widest: CGFloat = 0
+        for view in subviews {
+            let size = view.sizeThatFits(ProposedViewSize(width: width, height: nil))
+            if x > 0, x + size.width > width { x = 0; y += rowHeight + spacing; rowHeight = 0 }
+            x += size.width + spacing
+            widest = max(widest, x - spacing)
+            rowHeight = max(rowHeight, size.height)
+        }
+        return CGSize(width: proposal.width ?? widest, height: y + rowHeight)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var x = bounds.minX, y = bounds.minY, rowHeight: CGFloat = 0
+        for view in subviews {
+            let size = view.sizeThatFits(ProposedViewSize(width: bounds.width, height: nil))
+            if x > bounds.minX, x + size.width > bounds.maxX { x = bounds.minX; y += rowHeight + spacing; rowHeight = 0 }
+            view.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(width: min(size.width, bounds.width), height: size.height))
+            x += size.width + spacing
+            rowHeight = max(rowHeight, size.height)
+        }
+    }
+}
+
+private extension Effect {
+    var chipSymbol: String {
+        switch self {
+        case .appear: "sparkle"
+        case .flyIn: "arrow.down.right"
+        case .float: "arrow.up.to.line"
+        case .followMe: "person.and.arrow.left.and.arrow.right"
+        }
     }
 }
