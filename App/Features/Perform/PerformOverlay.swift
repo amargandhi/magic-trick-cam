@@ -66,8 +66,11 @@ struct PerformOverlay: View {
             case .countdown(let n):
                 Text("\(n)")
                     .font(Tokens.Typo.dataLarge)
+                    .fontWeight(.semibold)
+                    // Big and confident at every text size: the count is the one thing on screen.
+                    .dynamicTypeSize(.accessibility5)
                     .foregroundStyle(Tokens.Palette.ink)
-                    .frame(width: Layout.countdownDisc, height: Layout.countdownDisc)
+                    .frame(width: Layout.countdownDisc * 1.4, height: Layout.countdownDisc * 1.4)
                     .cameraPanel(Circle())
                     .contentTransition(.numericText(countsDown: true))
                     .accessibilityLabel("Recording in \(n)")
@@ -134,6 +137,7 @@ struct PerformOverlay: View {
                 AirPodsIndicator()
             }
             .padding(.horizontal, Tokens.Space.md)
+            .frame(minHeight: Tokens.Space.touch)
             .cameraPanel(Capsule())
             Spacer(minLength: 0)
             if phase == .ready, cameraTarget == nil {
@@ -179,8 +183,7 @@ struct PerformOverlay: View {
                 VStack(alignment: .leading, spacing: Tokens.Space.xs) {
                     Text(store.camera == .front ? "Prop the phone up, screen facing your stage."
                          : "Prop the phone up, lenses facing your stage.")
-                        .font(Tokens.Typo.subhead)
-                        .fontWeight(.semibold)
+                        .font(Tokens.Typo.headline)
                         .foregroundStyle(Tokens.Palette.ink)
                     Text("\(Layout.countdownSeconds)-second countdown. Tap the screen to stop.")
                         .font(Tokens.Typo.caption)
@@ -195,8 +198,7 @@ struct PerformOverlay: View {
                 }
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, Tokens.Space.md)
-                .padding(.vertical, Tokens.Space.sm)
+                .padding(Tokens.Space.md)
                 .cameraPanel(RoundedRectangle(cornerRadius: Tokens.Radius.glass))
 
                 shutterRow(leading: {
