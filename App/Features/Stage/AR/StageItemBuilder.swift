@@ -31,7 +31,7 @@ enum StageItemBuilder {
         if let template = templates[kind] { return template.clone(recursive: true) }
         return switch kind {
         case .rocket: rocket()
-        case .topHat: topHat()
+        case .topHat, .hatOnHead: topHat()
         case .rabbit: rabbit()
         case .starWand: starWand()
         case .crystalBall: crystalBall()
@@ -47,7 +47,7 @@ enum StageItemBuilder {
     static func footprint(for kind: ItemKind) -> Float {
         switch kind {
         case .rocket: 0.272
-        case .topHat: 0.258
+        case .topHat, .hatOnHead: 0.258
         case .rabbit: 0.165
         case .starWand: 0.255
         case .playingCard: 0.211

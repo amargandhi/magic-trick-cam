@@ -15,6 +15,8 @@ import Observation
 nonisolated enum ItemKind: String, Codable, Sendable, CaseIterable, Identifiable {
     // Objects, in tray order. Six are 3D models bundled as USDZ (see `modelFile`); the rest are built in code.
     case rocket, topHat, rabbit, starWand, playingCard, crystalBall, giftBox, balloon, tadaSign
+    // Accessories are worn by the performer: nothing to place, they find the person and stay on them.
+    case hatOnHead
     case curtain, starfield, spotlight, studio
 
     var id: String { rawValue }
@@ -30,6 +32,7 @@ nonisolated enum ItemKind: String, Codable, Sendable, CaseIterable, Identifiable
         switch self {
         case .rocket: "Retro rocket"
         case .topHat: "Top hat"
+        case .hatOnHead: "Hat on my head"
         case .rabbit: "Rabbit"
         case .starWand: "Star wand"
         case .crystalBall: "Fortune crystal"
@@ -49,6 +52,7 @@ nonisolated enum ItemKind: String, Codable, Sendable, CaseIterable, Identifiable
         switch self {
         case .rocket: "paperplane"
         case .topHat: "hat.widebrim"
+        case .hatOnHead: "hat.widebrim.fill"
         case .rabbit: "hare"
         case .starWand: "wand.and.stars"
         case .crystalBall: "diamond"
@@ -68,6 +72,7 @@ nonisolated enum ItemKind: String, Codable, Sendable, CaseIterable, Identifiable
         switch self {
         case .rocket: "RetroRocket"
         case .topHat: "MagiciansHat"
+        case .hatOnHead: "MagiciansHat"
         case .rabbit: "MagicRabbit"
         case .starWand: "StarWand"
         case .playingCard: "AceFan"
@@ -81,11 +86,20 @@ nonisolated enum ItemKind: String, Codable, Sendable, CaseIterable, Identifiable
         switch self {
         case .rocket: .flyIn
         case .balloon: .float
+        case .hatOnHead: .followMe
         default: .appear
         }
     }
 
-    static var objects: [ItemKind] { allCases.filter { !$0.isBackdrop } }
+    /// Worn by the performer. Needs no surface and no placing: it is added like a background, and when
+    /// switched on it finds the performer and stays on them.
+    var isAccessory: Bool { self == .hatOnHead }
+
+    /// True for the kinds that are aimed at a surface and placed there.
+    var needsPlacing: Bool { !isBackdrop && !isAccessory }
+
+    static var objects: [ItemKind] { allCases.filter { !$0.isBackdrop && !$0.isAccessory } }
+    static var accessories: [ItemKind] { allCases.filter(\.isAccessory) }
     static var backdrops: [ItemKind] { allCases.filter(\.isBackdrop) }
 }
 

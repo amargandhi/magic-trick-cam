@@ -364,7 +364,7 @@ final class StageRenderer: NSObject, StageRendering {
     /// Follow me: hang above the performer's head, or hover above the object's own spot when nobody is seen.
     /// With no people-occlusion buffers (Simulator, older phones) nobody is ever seen, so it hovers like Float.
     private func updateFollowers(_ dt: Double, reduceMotion: Bool) {
-        let followers = placed.filter { $0.value.mover == nil && $0.value.visible && $0.value.effect == .followMe && tweens[$0.key] == nil }
+        let followers = placed.filter { $0.value.mover == nil && $0.value.visible && ($0.value.effect == .followMe || $0.value.kind.isAccessory) && tweens[$0.key] == nil }
         guard !followers.isEmpty else { return }
         var reading: SIMD3<Float>?
         var hasReading = false
@@ -395,8 +395,17 @@ final class StageRenderer: NSObject, StageRendering {
         }
     }
 
+    /// Where a worn accessory rests while no person is in view: a metre in front of the camera, upright.
+    private func accessoryRestTransform() -> float4x4 {
+        let camera = arView.cameraTransform
+        let forward = camera.matrix.columns.2
+        let flat = SIMD3<Float>(-forward.x, 0, -forward.z)
+        let direction = simd_length(flat) > 0.1 ? simd_normalize(flat) : SIMD3<Float>(0, 0, -1)
+        return Self.transform(at: camera.translation + direction, facing: camera.translation)
+    }
+
     private static func followLift(for kind: ItemKind) -> Float {
-        kind == .topHat ? 0.02 : StagePersonTracker.defaultLift
+        kind == .topHat || kind.isAccessory ? 0.02 : StagePersonTracker.defaultLift
     }
 
     private static func easeOutBack(_ t: Float) -> Float {
@@ -629,7 +638,10 @@ final class StageRenderer: NSObject, StageRendering {
         guard !isHandingOver else { return false }
         #endif
         if item.kind.isBackdrop { return placeBackground(item) }
-        guard let (transform, onWall) = placementTransform(for: item.kind) else { return false }
+        // An accessory is worn, not placed: it needs no surface. Its resting spot (used only while no
+        // person is in view) is a metre in front of the camera.
+        let surface = item.kind.isAccessory ? (accessoryRestTransform(), false) : placementTransform(for: item.kind)
+        guard let (transform, onWall) = surface else { return false }
         let anchor = AnchorEntity(world: transform)
         let content = Entity()
         content.addChild(StageItemBuilder.model(for: item.kind))
@@ -895,7 +907,8 @@ final class StageRenderer: NSObject, StageRendering {
         placed[id]?.follower.reset()
         switch mode {
         case .setup:
-            entry.content.isEnabled = true
+            // An accessory has no ghost: there is no spot in the room to show it at.
+            entry.content.isEnabled = entry.visible || !entry.kind.isAccessory
             setOpacity(entry.visible ? 1 : ghostOpacity, on: entry.content)
         case .perform:
             entry.content.isEnabled = entry.visible
