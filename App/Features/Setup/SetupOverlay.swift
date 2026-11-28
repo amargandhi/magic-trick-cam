@@ -1,6 +1,8 @@
 //  SetupOverlay.swift
-//  The setup controls over the live stage: Watch status and Perform at the top; test triggers, the tray and
-//  Place at the bottom. The centre stays clear: the stage is the content.
+//  The setup controls over the live stage, laid out like a pro camera app: a slim status strip at the top
+//  (remotes, cue count, which camera will perform) and the controls at the bottom edge (Objects or
+//  Backgrounds, the prop strip, Place, and the red record button that enters Perform). The centre stays clear:
+//  the stage is the content. In landscape the controls move to a column at the trailing edge.
 
 import SwiftUI
 
@@ -8,94 +10,295 @@ struct SetupOverlay: View {
     @Binding var sheet: SetupSheet?
     let perform: () -> Void
 
-    @Environment(StageStore.self) private var store
     @Environment(\.verticalSizeClass) private var verticalSizeClass
-    /// Held here, not in `Tray`: portrait and landscape build separate trays, so a rotation would reset them.
+    /// Held here, not in the controls: portrait and landscape build separate views, so a rotation would reset them.
     @State private var showsBackdrops = false
     @State private var kind: ItemKind = .topHat
+    @State private var showsTests = false
 
     var body: some View {
-        if verticalSizeClass == .compact {
-            // Landscape on a phone: the controls go in a column at the trailing edge, so the middle of the
-            // stage (where the reticle is) stays clear.
-            HStack(alignment: .top, spacing: Tokens.Space.md) {
-                StatusChips()
-                Spacer(minLength: 0)
-                VStack(alignment: .trailing, spacing: Tokens.Space.xs) {
-                    PerformButton(perform: perform)
+        Group {
+            if verticalSizeClass == .compact {
+                // Landscape on a phone: the status strip top-leading, the controls in a trailing column.
+                HStack(alignment: .top, spacing: Tokens.Space.md) {
+                    StatusStrip(showCues: { sheet = .cues })
+                        .fixedSize()
                     Spacer(minLength: 0)
-                    TestTriggers()
-                    Tray(showsBackdrops: $showsBackdrops, kind: $kind, showCues: { sheet = .cues })
+                    ScrollView(.vertical) {
+                        controls
+                    }
+                    .scrollIndicators(.hidden)
+                    .defaultScrollAnchor(.bottom)
+                    .scrollBounceBehavior(.basedOnSize)
+                    .frame(width: Layout.sidePanelWidth)
                 }
-                .frame(width: Layout.sidePanelWidth)
+                .padding(.horizontal, Tokens.Space.md)
+                .padding(.vertical, Tokens.Space.xs)
+            } else {
+                VStack(spacing: Tokens.Space.sm) {
+                    StatusStrip(showCues: { sheet = .cues })
+                    Spacer(minLength: Tokens.Space.lg)
+                    controls
+                }
+                .frame(maxWidth: Layout.trayMaxWidth)
+                .padding(.horizontal, Tokens.Space.md)
+                .padding(.vertical, Tokens.Space.xs)
             }
-            .padding(.horizontal, Tokens.Space.md)
-            .padding(.vertical, Tokens.Space.xs)
-        } else {
-            VStack(spacing: Tokens.Space.sm) {
-                TopBar(perform: perform)
-                Spacer(minLength: Tokens.Space.lg)
-                TestTriggers()
-                Tray(showsBackdrops: $showsBackdrops, kind: $kind, showCues: { sheet = .cues })
-            }
-            .frame(maxWidth: Layout.trayMaxWidth)
-            .padding(.horizontal, Tokens.Space.md)
-            .padding(.vertical, Tokens.Space.xs)
+        }
+        .cameraChrome()
+    }
+
+    private var controls: some View {
+        VStack(spacing: Tokens.Space.sm) {
+            GestureReadout()
+            if showsTests { TestTriggers() }
+            ControlPanel(showsBackdrops: $showsBackdrops, kind: $kind, showsTests: $showsTests, perform: perform)
         }
     }
 }
 
-// MARK: Top bar
+// MARK: Status strip
 
-private struct TopBar: View {
-    let perform: () -> Void
+/// Remotes on the leading side; the cue count and the performing camera on the trailing side.
+private struct StatusStrip: View {
+    let showCues: () -> Void
+    @Environment(StageStore.self) private var store
+    @AppStorage(Layout.performCameraKey) private var performCamera: StageCamera = .back
+    @State private var flipNote: String?
 
     var body: some View {
-        HStack(alignment: .top, spacing: Tokens.Space.sm) {
-            StatusChips()
-            Spacer(minLength: 0)
-            PerformButton(perform: perform)
+        VStack(alignment: .trailing, spacing: Tokens.Space.xs) {
+            HStack(spacing: Tokens.Space.sm) {
+                HStack(spacing: Tokens.Space.md) {
+                    WatchIndicator()
+                    AirPodsIndicator()
+                }
+                .padding(.horizontal, Tokens.Space.md)
+                .glassEffect(in: Capsule())
+
+                Spacer(minLength: 0)
+
+                Button(action: showCues) {
+                    HStack(spacing: Tokens.Space.xxs) {
+                        Image(systemName: "list.bullet")
+                        Text("\(store.items.count)").font(Tokens.Typo.dataSmall)
+                    }
+                    .font(Tokens.Typo.subhead)
+                    .foregroundStyle(Tokens.Palette.ink)
+                    .padding(.horizontal, Tokens.Space.sm)
+                    .frame(minWidth: Tokens.Space.touch, minHeight: Tokens.Space.touch)
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .glassEffect(in: Capsule())
+                .accessibilityLabel("Cues, \(store.items.count) \(store.items.count == 1 ? "item" : "items")")
+
+                Button(action: flip) {
+                    HStack(spacing: Tokens.Space.xxs) {
+                        Image(systemName: "arrow.triangle.2.circlepath.camera")
+                        Text(performCamera.title).font(Tokens.Typo.eyebrow).fixedSize()
+                    }
+                    .font(Tokens.Typo.subhead)
+                    .foregroundStyle(Tokens.Palette.ink)
+                    .padding(.horizontal, Tokens.Space.sm)
+                    .frame(minWidth: Tokens.Space.touch, minHeight: Tokens.Space.touch)
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .glassEffect(in: Capsule())
+                .sensoryFeedback(Tokens.Haptic.select, trigger: performCamera)
+                .accessibilityLabel("Perform with the \(performCamera.title.lowercased()) camera")
+                .accessibilityHint("Switches between the back and front camera for the performance")
+            }
+
+            if let flipNote {
+                Text(flipNote)
+                    .font(Tokens.Typo.caption)
+                    .foregroundStyle(Tokens.Palette.ink)
+                    .multilineTextAlignment(.trailing)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, Tokens.Space.sm)
+                    .padding(.vertical, Tokens.Space.xs)
+                    .glassEffect(in: RoundedRectangle(cornerRadius: Tokens.Radius.glass))
+                    .transition(.opacity)
+            }
         }
+        .animation(Tokens.Motion.curve(), value: flipNote)
+        .onAppear {
+            if !store.supportsFrontCamera { performCamera = .back }
+        }
+    }
+
+    private func flip() {
+        guard store.supportsFrontCamera else {
+            performCamera = .back
+            flipNote = CameraSwitchError.unsupported.message
+            Task {
+                try? await Task.sleep(for: .seconds(Layout.gestureFlash * 2))
+                flipNote = nil
+            }
+            return
+        }
+        performCamera = performCamera == .back ? .front : .back
     }
 }
 
-/// The two remotes, one under the other.
-private struct StatusChips: View {
-    var body: some View {
-        VStack(alignment: .leading, spacing: Tokens.Space.xs) {
-            WatchStatusChip()
-            AirPodsStatusChip()
-        }
-    }
-}
+// MARK: Bottom controls
 
-private struct PerformButton: View {
+private struct ControlPanel: View {
+    @Binding var showsBackdrops: Bool
+    @Binding var kind: ItemKind
+    @Binding var showsTests: Bool
     let perform: () -> Void
     @Environment(StageStore.self) private var store
+    @Environment(\.kitAccent) private var accent
+    @State private var placed = 0
 
     var body: some View {
-            VStack(alignment: .trailing, spacing: Tokens.Space.xxs) {
-                Button(action: perform) {
-                    Label("Perform", systemImage: "video")
-                        .font(Tokens.Typo.headline)
-                        .frame(minHeight: Tokens.Space.touch)
+        VStack(spacing: Tokens.Space.sm) {
+            modeSwitch
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: Tokens.Space.xs) {
+                    ForEach(showsBackdrops ? ItemKind.backdrops : ItemKind.objects) { choice in
+                        PropTile(kind: choice, isSelected: choice == kind) { kind = choice }
+                    }
                 }
-                .buttonStyle(.glass)
-                .tint(.primary)
-                .disabled(store.items.isEmpty)
-                .accessibilityHint(store.items.isEmpty ? "Place an item first" : "Hides the controls and gets ready to record")
+                .padding(.horizontal, Tokens.Space.xxs)
+            }
+            .sensoryFeedback(Tokens.Haptic.select, trigger: kind)
+
+            Button {
+                if store.add(kind) != nil { placed += 1 }
+            } label: {
+                Label(placeTitle, systemImage: kind.isBackdrop ? "plus" : store.canPlace ? "plus.viewfinder" : "viewfinder")
+                    .frame(maxWidth: .infinity)
+            }
+            .primaryAction()
+            .disabled(!kind.isBackdrop && !store.canPlace)
+            .sensoryFeedback(Tokens.Haptic.success, trigger: placed)
+            .accessibilityHint(kind.isBackdrop ? "Fills the frame behind you, like a video-call background"
+                               : store.canPlace ? "Puts it where the reticle is" : "Point the camera at a floor or table")
+
+            shutterRow
+        }
+        .padding(Tokens.Space.sm)
+        .glassEffect(in: RoundedRectangle(cornerRadius: Tokens.Radius.glass))
+    }
+
+    private var placeTitle: String {
+        if kind.isBackdrop { return "Add \(kind.title.lowercased())" }
+        return store.canPlace ? "Place \(kind.title.lowercased())" : "Aim at a floor or table"
+    }
+
+    /// Two text modes, like a camera's Photo and Video: the selected one in the accent and bold.
+    private var modeSwitch: some View {
+        HStack(spacing: Tokens.Space.lg) {
+            modeButton("Objects", backdrops: false)
+            modeButton("Backgrounds", backdrops: true)
+        }
+        .frame(maxWidth: .infinity)
+        .onChange(of: showsBackdrops) { _, backdrops in
+            kind = backdrops ? ItemKind.backdrops[0] : ItemKind.objects[0]
+        }
+    }
+
+    private func modeButton(_ title: String, backdrops: Bool) -> some View {
+        let isOn = showsBackdrops == backdrops
+        return Button { showsBackdrops = backdrops } label: {
+            Text(title)
+                .font(Tokens.Typo.subhead)
+                .fontWeight(isOn ? .semibold : .regular)
+                .foregroundStyle(isOn ? AnyShapeStyle(accent.fill) : AnyShapeStyle(Tokens.Palette.ink2))
+                .frame(minHeight: Tokens.Space.touch)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(isOn ? .isSelected : [])
+    }
+
+    /// Test on the left, the red record button in the middle, and why it is off (if it is) on the right.
+    private var shutterRow: some View {
+        HStack(spacing: Tokens.Space.sm) {
+            Button { showsTests.toggle() } label: {
+                Label("Test", systemImage: showsTests ? "hand.tap.fill" : "hand.tap")
+                    .font(Tokens.Typo.caption)
+                    .foregroundStyle(showsTests ? AnyShapeStyle(accent.fill) : AnyShapeStyle(Tokens.Palette.ink))
+                    .padding(.horizontal, Tokens.Space.sm)
+                    .frame(minHeight: Tokens.Space.touch)
+                    .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .glassEffect(in: Capsule())
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityLabel(showsTests ? "Hide test triggers" : "Show test triggers")
+            .accessibilityHint("On-screen stand-ins for the Watch and AirPods gestures")
+
+            RecordButton(
+                label: "Perform",
+                hint: store.items.isEmpty ? "Place something first" : "Hides the controls and gets ready to record",
+                isEnabled: !store.items.isEmpty,
+                action: perform
+            )
+
+            Group {
                 if store.items.isEmpty {
-                    Text("Place an item first")
+                    Text("Place something first")
                         .font(Tokens.Typo.caption)
-                        .foregroundStyle(.secondary)
-                        .padding(.horizontal, Tokens.Space.xs)
-                        .padding(.vertical, Tokens.Space.xxs)
-                        .glassEffect()
+                        .foregroundStyle(Tokens.Palette.ink2)
+                        .multilineTextAlignment(.trailing)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityHidden(true)
+                } else {
+                    Text("Perform")
+                        .font(Tokens.Typo.caption)
+                        .foregroundStyle(Tokens.Palette.ink2)
                         .accessibilityHidden(true)
                 }
             }
+            .frame(maxWidth: .infinity, alignment: .trailing)
+        }
     }
 }
+
+/// A prop: a large symbol tile with its name under it. Selected: accent symbol and an accent ring.
+private struct PropTile: View {
+    let kind: ItemKind
+    let isSelected: Bool
+    let action: () -> Void
+    @Environment(\.kitAccent) private var accent
+
+    var body: some View {
+        Button(action: action) {
+            VStack(spacing: Tokens.Space.xxs) {
+                Image(systemName: kind.symbol)
+                    .font(Tokens.Typo.title)
+                    .symbolVariant(isSelected ? .fill : .none)
+                    .foregroundStyle(isSelected ? AnyShapeStyle(accent.fill) : AnyShapeStyle(Tokens.Palette.ink))
+                    .frame(width: Layout.propTile, height: Layout.propTile)
+                    .background(Tokens.Palette.soft.opacity(isSelected ? 1 : 0.5), in: RoundedRectangle(cornerRadius: Tokens.Radius.glass / 2))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: Tokens.Radius.glass / 2)
+                            .strokeBorder(isSelected ? accent.fill : Color.clear, lineWidth: Tokens.Stroke.selected * 2)
+                    }
+                Text(kind.title)
+                    .font(Tokens.Typo.eyebrow)
+                    .fontWeight(isSelected ? .semibold : .regular)
+                    .foregroundStyle(isSelected ? Tokens.Palette.ink : Tokens.Palette.ink2)
+                    .multilineTextAlignment(.center)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(width: Layout.trayChoiceWidth)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(kind.title)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+}
+
+// MARK: Remotes in words
 
 /// Plain words for the Watch connection. Refreshes every second, because "live" goes stale with time.
 struct WatchStatusChip: View {
@@ -138,60 +341,32 @@ struct WatchStatusChip: View {
 
 // MARK: Test triggers
 
-/// On-screen stand-ins for the three wrist gestures, so cues can be rehearsed without the Watch and in the
-/// Simulator. Also flashes the last gesture heard, saying whether it came from the Watch or a test button.
-private struct TestTriggers: View {
+/// The last gesture heard, saying whether it came from the Watch, the AirPods or a test button.
+private struct GestureReadout: View {
     @Environment(StageStore.self) private var store
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var pendingTest = false
     @State private var flash: (text: String, symbol: String)?
     @State private var flashTask: Task<Void, Never>?
 
     var body: some View {
-        VStack(spacing: Tokens.Space.xs) {
+        Group {
             if let flash {
                 Label(flash.text, systemImage: flash.symbol)
                     .font(Tokens.Typo.caption)
+                    .foregroundStyle(Tokens.Palette.ink)
                     .padding(.horizontal, Tokens.Space.sm)
                     .padding(.vertical, Tokens.Space.xs)
                     .glassEffect()
                     .transition(.opacity)
                     .accessibilityAddTraits(.updatesFrequently)
             }
-            // Five triggers don't fit one row on a narrow phone, so the row scrolls sideways and never wraps.
-            ScrollView(.horizontal) {
-                HStack(spacing: Tokens.Space.sm) {
-                    Text("Test")
-                        .font(Tokens.Typo.caption)
-                        .foregroundStyle(.secondary)
-                        .accessibilityHidden(true)
-                    ForEach(WristGesture.triggers) { gesture in
-                        Button {
-                            pendingTest = true
-                            store.handle(gesture)
-                        } label: {
-                            Label(shortTitle(gesture), systemImage: gesture.symbol)
-                                .font(Tokens.Typo.caption)
-                                .lineLimit(1)
-                                .fixedSize()
-                                .frame(minWidth: Tokens.Space.touch, minHeight: Tokens.Space.touch)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Test \(gesture.title)")
-                        .accessibilityHint("On-screen test button. Does what the real gesture does.")
-                    }
-                }
-                .padding(.horizontal, Tokens.Space.md)
-            }
-            .scrollIndicators(.hidden)
-            .glassEffect()
         }
         .animation(Tokens.Motion.resolved(Tokens.Motion.quick, reduceMotion: reduceMotion), value: flash?.text)
         .sensoryFeedback(Tokens.Haptic.select, trigger: store.lastGesture)
         .onChange(of: store.lastGesture) { _, stamp in
             guard let stamp else { return }
-            let source = pendingTest ? "Test" : (stamp.gesture.needsAirPods ? "From AirPods" : "From Watch")
-            pendingTest = false
+            let source = TestTriggers.pending ? "Test" : (stamp.gesture.needsAirPods ? "From AirPods" : "From Watch")
+            TestTriggers.pending = false
             flash = ("\(source): \(stamp.gesture.title)", stamp.gesture.symbol)
             flashTask?.cancel()
             flashTask = Task {
@@ -199,6 +374,43 @@ private struct TestTriggers: View {
                 if !Task.isCancelled { flash = nil }
             }
         }
+    }
+}
+
+/// On-screen stand-ins for the five gestures, so cues can be rehearsed without the Watch or AirPods and in
+/// the Simulator. Folded away behind the Test control until asked for.
+private struct TestTriggers: View {
+    /// Set just before a test button fires, so the readout can say "Test" rather than "From Watch".
+    @MainActor static var pending = false
+    @Environment(StageStore.self) private var store
+
+    var body: some View {
+        ScrollView(.horizontal) {
+            HStack(spacing: Tokens.Space.xs) {
+                ForEach(WristGesture.triggers) { gesture in
+                    Button {
+                        Self.pending = true
+                        store.handle(gesture)
+                    } label: {
+                        VStack(spacing: Tokens.Space.xxs) {
+                            Image(systemName: gesture.symbol).font(Tokens.Typo.subhead)
+                            Text(shortTitle(gesture)).font(Tokens.Typo.eyebrow).fixedSize()
+                        }
+                        .foregroundStyle(Tokens.Palette.ink)
+                        .frame(minWidth: Tokens.Space.touch + Tokens.Space.md, minHeight: Tokens.Space.touch)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Test \(gesture.title)")
+                    .accessibilityHint("On-screen test button. Does what the real gesture does.")
+                }
+            }
+            .padding(.horizontal, Tokens.Space.sm)
+            .padding(.vertical, Tokens.Space.xxs)
+        }
+        .scrollIndicators(.hidden)
+        .glassEffect(in: RoundedRectangle(cornerRadius: Tokens.Radius.glass))
+        .transition(.opacity)
     }
 
     private func shortTitle(_ gesture: WristGesture) -> String {
@@ -212,101 +424,5 @@ private struct TestTriggers: View {
         case .wristMove: "Wrist move"
         case .headMove: "Head move"
         }
-    }
-}
-
-// MARK: Tray
-
-private struct Tray: View {
-    @Binding var showsBackdrops: Bool
-    @Binding var kind: ItemKind
-    let showCues: () -> Void
-    @Environment(StageStore.self) private var store
-    @State private var placed = 0
-
-    var body: some View {
-        VStack(spacing: Tokens.Space.sm) {
-            VStack(spacing: Tokens.Space.sm) {
-                Picker("Kind", selection: $showsBackdrops) {
-                    Text("Objects").tag(false)
-                    Text("Backgrounds").tag(true)
-                }
-                .pickerStyle(.segmented)
-                .onChange(of: showsBackdrops) { _, backdrops in
-                    kind = backdrops ? ItemKind.backdrops[0] : ItemKind.objects[0]
-                }
-
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: Tokens.Space.xxs) {
-                        ForEach(showsBackdrops ? ItemKind.backdrops : ItemKind.objects) { choice in
-                            ChoiceButton(kind: choice, isSelected: choice == kind) { kind = choice }
-                        }
-                    }
-                }
-                .sensoryFeedback(Tokens.Haptic.select, trigger: kind)
-            }
-            .padding(Tokens.Space.sm)
-            .glassEffect(in: RoundedRectangle(cornerRadius: Tokens.Radius.glass))
-
-            HStack(spacing: Tokens.Space.sm) {
-                Button(action: showCues) {
-                    Label("Cues \(store.items.count)", systemImage: "list.bullet")
-                        .font(Tokens.Typo.headline)
-                        .monospacedDigit()
-                        .frame(minHeight: Tokens.Space.touch)
-                }
-                .buttonStyle(.glass)
-                .tint(.primary)
-                .accessibilityLabel("Cues, \(store.items.count) \(store.items.count == 1 ? "item" : "items")")
-
-                Button {
-                    if store.add(kind) != nil { placed += 1 }
-                } label: {
-                    Text(kind.isBackdrop ? "Add \(kind.title.lowercased())"
-                         : store.canPlace ? "Place \(kind.title.lowercased())" : "Aim at a surface")
-                }
-                .primaryAction()
-                .disabled(!kind.isBackdrop && !store.canPlace)
-                .sensoryFeedback(Tokens.Haptic.success, trigger: placed)
-                .accessibilityHint(kind.isBackdrop ? "Fills the frame behind you, like a video-call background"
-                                   : store.canPlace ? "Puts it where the reticle is" : "Point the camera at a floor or table")
-            }
-        }
-    }
-}
-
-private struct ChoiceButton: View {
-    let kind: ItemKind
-    let isSelected: Bool
-    let action: () -> Void
-    @Environment(\.kitAccent) private var accent
-
-    var body: some View {
-        Button(action: action) {
-            VStack(spacing: Tokens.Space.xxs) {
-                Image(systemName: kind.symbol)
-                    .font(Tokens.Typo.title)
-                    .symbolVariant(isSelected ? .fill : .none)
-                Text(kind.title)
-                    .font(Tokens.Typo.caption)
-                    .fontWeight(isSelected ? .semibold : .regular)
-                    .multilineTextAlignment(.center)
-                    .lineLimit(2)
-            }
-            .foregroundStyle(isSelected ? AnyShapeStyle(accent.fill) : AnyShapeStyle(.primary))
-            .frame(width: Layout.trayChoiceWidth)
-            .frame(minHeight: Tokens.Space.touch)
-            .padding(.vertical, Tokens.Space.xs)
-            .overlay {
-                if isSelected {
-                    RoundedRectangle(cornerRadius: Tokens.Radius.control)
-                        .stroke(accent.fill, lineWidth: Tokens.Stroke.selected)
-                }
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(kind.title)
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }

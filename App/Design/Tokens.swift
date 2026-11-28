@@ -351,3 +351,10 @@ private nonisolated extension UIColor {
     }
     .kitRoot()
 }
+
+// MARK: - Camera (Magic Trick Cam)
+
+public extension Tokens.Palette {
+    /// The record control, and nothing else. Camera red, re-picked brighter for dark.
+    static let record = Color(light: 0xD92D20, dark: 0xFF453A)
+}

@@ -16,6 +16,8 @@ extension LaunchScreen {
     static let performStarting: LaunchScreen = "perform-starting"
     /// Perform, on the finished screen with a sample video (the Simulator can't record a real one).
     static let performFinished: LaunchScreen = "perform-finished"
+    /// Perform, frozen on "Switching to the front camera".
+    static let performSwitching: LaunchScreen = "perform-switching"
 }
 
 /// Which sheet is up over the setup controls.
@@ -78,6 +80,7 @@ struct StageScreen: View {
         .renderSignal(.cues)
         .renderSignal(.performStarting)
         .renderSignal(.performFinished)
+        .renderSignal(.performSwitching)
         .task { openRequestedScreen() }
     }
 
@@ -88,6 +91,9 @@ struct StageScreen: View {
             performing = true
         case .performStarting?:
             performPhase = .starting
+            performing = true
+        case .performSwitching?:
+            performPhase = .switching("Switching to the front camera. Keep the phone still.")
             performing = true
         case .performFinished?:
             performPhase = .finished(URL.temporaryDirectory.appending(path: "Sample magic trick.mp4"))
