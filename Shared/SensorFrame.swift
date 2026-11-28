@@ -4,18 +4,29 @@
 
 import Foundation
 
-/// One reading from the Watch.
+/// One reading from the Watch, for the status readout. Gestures do not travel in frames: each one is sent
+/// at once in its own message (see `WatchMessage.encode(_:)` for `GestureEvent`).
 nonisolated struct SensorFrame: Codable, Sendable, Equatable {
     var date: Date
-    /// Beats per minute; nil until the Watch has its first reading (usually 5–10 s after Start).
-    var heartRate: Double?
     /// How much the wrist is moving: user acceleration in g, smoothed. About 0 at rest, 0.3+ when waving.
     var intensity: Double
-    /// Wrist attitude in radians.
-    var pitch: Double
+    /// Hand direction above level, in radians (positive is hand up).
+    var elevation: Double
+    /// Forearm roll, in radians (0 with the Watch face up).
     var roll: Double
-    /// Set on the one frame in which a gesture happened.
-    var gesture: WristGesture?
+    /// True while the Watch has Start on, so gestures are armed.
+    var isArmed: Bool = true
+}
+
+/// One gesture, sent the moment it fires. The iPhone ignores a `sequence` it has already handled from the
+/// same `source` (one Watch app run), so a gesture is delivered at most once.
+nonisolated struct GestureEvent: Sendable, Equatable, Identifiable {
+    var source: UUID
+    var sequence: Int
+    var gesture: WristGesture
+    var date: Date
+
+    var id: String { "\(source.uuidString)-\(sequence)" }
 }
 
 nonisolated enum WristGesture: String, Codable, Sendable, CaseIterable, Identifiable {
@@ -56,6 +67,10 @@ nonisolated enum WristGesture: String, Codable, Sendable, CaseIterable, Identifi
 nonisolated enum WatchMessage {
     static let frameKey = "frame"
     static let runningKey = "running"
+    static let gestureKey = "gesture"
+    static let gestureSourceKey = "gestureSource"
+    static let gestureSequenceKey = "gestureSequence"
+    static let gestureDateKey = "gestureDate"
 
     static func encode(_ frame: SensorFrame, running: Bool = true) -> [String: Any] {
         var message: [String: Any] = [runningKey: running]
@@ -70,5 +85,20 @@ nonisolated enum WatchMessage {
 
     static func isRunning(_ message: [String: Any]) -> Bool {
         message[runningKey] as? Bool ?? false
+    }
+
+    static func encode(_ event: GestureEvent) -> [String: Any] {
+        [gestureKey: event.gesture.rawValue,
+         gestureSourceKey: event.source.uuidString,
+         gestureSequenceKey: event.sequence,
+         gestureDateKey: event.date.timeIntervalSince1970]
+    }
+
+    static func decodeGesture(_ message: [String: Any]) -> GestureEvent? {
+        guard let raw = message[gestureKey] as? String, let gesture = WristGesture(rawValue: raw),
+              let sourceString = message[gestureSourceKey] as? String, let source = UUID(uuidString: sourceString),
+              let sequence = message[gestureSequenceKey] as? Int,
+              let seconds = message[gestureDateKey] as? Double else { return nil }
+        return GestureEvent(source: source, sequence: sequence, gesture: gesture, date: Date(timeIntervalSince1970: seconds))
     }
 }

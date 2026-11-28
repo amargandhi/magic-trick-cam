@@ -1,11 +1,16 @@
 //  PhoneLink.swift
-//  Sends frames to the iPhone. Live messages when the iPhone app is open; otherwise the latest frame
-//  waits as application context, which the iPhone reads when it next opens.
+//  Sends to the iPhone. Gestures go at once as live messages, and only when the iPhone is reachable:
+//  a gesture is never queued, because a late cue is worse than a missed one.
+//  Frames (the status readout) go live too; when the iPhone isn't reachable the latest one waits as
+//  application context, which the iPhone reads when it next opens.
 
 import Foundation
 import WatchConnectivity
 
 nonisolated final class PhoneLink: NSObject, WCSessionDelegate, @unchecked Sendable {
+    /// Called on the main actor whenever reachability may have changed.
+    var onReachabilityChange: (@MainActor (Bool) -> Void)?
+
     func activate() {
         guard WCSession.isSupported() else { return }
         WCSession.default.delegate = self
@@ -13,7 +18,15 @@ nonisolated final class PhoneLink: NSObject, WCSessionDelegate, @unchecked Senda
     }
 
     var isReachable: Bool {
-        WCSession.isSupported() && WCSession.default.isReachable
+        WCSession.isSupported() && WCSession.default.activationState == .activated && WCSession.default.isReachable
+    }
+
+    /// Sends one gesture now. Returns false (and drops it) when the iPhone isn't reachable.
+    @discardableResult
+    func send(_ event: GestureEvent) -> Bool {
+        guard isReachable else { return false }
+        WCSession.default.sendMessage(WatchMessage.encode(event), replyHandler: nil, errorHandler: nil)
+        return true
     }
 
     func send(_ frame: SensorFrame, running: Bool) {
@@ -28,5 +41,15 @@ nonisolated final class PhoneLink: NSObject, WCSessionDelegate, @unchecked Senda
         }
     }
 
-    func session(_ session: WCSession, activationDidCompleteWith activationState: WCSessionActivationState, error: (any Error)?) {}
+    private func publishReachability(_ session: WCSession) {
+        let reachable = session.activationState == .activated && session.isReachable
+        let handler = onReachabilityChange
+        Task { @MainActor in handler?(reachable) }
+    }
+
+    func session(_ session: WCSession, activationDidCompleteWith activationState: WCSessionActivationState, error: (any Error)?) {
+        publishReachability(session)
+    }
+
+    func sessionReachabilityDidChange(_ session: WCSession) { publishReachability(session) }
 }

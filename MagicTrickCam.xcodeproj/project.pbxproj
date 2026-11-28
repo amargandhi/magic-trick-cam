@@ -334,8 +334,8 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = "Config/Watch-Info.plist";
 				INFOPLIST_KEY_CFBundleDisplayName = "Magic Trick Cam";
-				INFOPLIST_KEY_NSHealthShareUsageDescription = "Reads your heart rate during a session so the iPhone can show it live.";
-				INFOPLIST_KEY_NSHealthUpdateUsageDescription = "Starts a workout session so the Watch keeps measuring while the app is open.";
+				INFOPLIST_KEY_NSHealthShareUsageDescription = "Magic Trick Cam does not read your health data.";
+				INFOPLIST_KEY_NSHealthUpdateUsageDescription = "Starts a workout session so the Watch keeps sensing wrist gestures with your wrist down. Nothing is saved to Health.";
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown";
 				INFOPLIST_KEY_WKRunsIndependentlyOfCompanionApp = NO;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -368,8 +368,8 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = "Config/Watch-Info.plist";
 				INFOPLIST_KEY_CFBundleDisplayName = "Magic Trick Cam";
-				INFOPLIST_KEY_NSHealthShareUsageDescription = "Reads your heart rate during a session so the iPhone can show it live.";
-				INFOPLIST_KEY_NSHealthUpdateUsageDescription = "Starts a workout session so the Watch keeps measuring while the app is open.";
+				INFOPLIST_KEY_NSHealthShareUsageDescription = "Magic Trick Cam does not read your health data.";
+				INFOPLIST_KEY_NSHealthUpdateUsageDescription = "Starts a workout session so the Watch keeps sensing wrist gestures with your wrist down. Nothing is saved to Health.";
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown";
 				INFOPLIST_KEY_WKRunsIndependentlyOfCompanionApp = NO;
 				LD_RUNPATH_SEARCH_PATHS = (

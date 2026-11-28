@@ -1,5 +1,6 @@
 //  WatchHomeView.swift
-//  One screen: live heart rate, a motion meter, and Start/Stop.
+//  One screen: iPhone reachability, a large Tap button (also the double-tap hand gesture), Start/Stop to arm
+//  raise and turn, live angles for tuning, and a count per gesture.
 
 import SwiftUI
 
@@ -9,35 +10,23 @@ struct WatchHomeView: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 8) {
-                HStack(alignment: .firstTextBaseline, spacing: 4) {
-                    Image(systemName: "heart.fill")
-                        .foregroundStyle(.red)
-                        .symbolEffect(.pulse, isActive: sensors.isRunning)
-                        .accessibilityHidden(true)
-                    Text(heartRateText)
-                        .font(.system(.largeTitle, design: .rounded, weight: .semibold).monospacedDigit())
-                        .contentTransition(.numericText())
-                    Text("bpm")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                }
-                .accessibilityElement(children: .combine)
-                .accessibilityLabel("Heart rate \(heartRateText) beats per minute")
+                reachability
 
-                Gauge(value: min(sensors.intensity, 1)) {
-                    Text("Motion")
+                Button {
+                    sensors.tap()
+                } label: {
+                    Label(WristGesture.tap.title, systemImage: WristGesture.tap.symbol)
+                        .font(.title3.weight(.semibold))
+                        .frame(maxWidth: .infinity, minHeight: 56)
                 }
-                .gaugeStyle(.accessoryLinear)
-                .tint(.mint)
-
-                Text("Flicks: \(sensors.flicks)")
-                    .font(.footnote.monospacedDigit())
-                    .foregroundStyle(.secondary)
+                .buttonStyle(.borderedProminent)
+                .handGestureShortcut(.primaryAction)
+                .accessibilityHint("Sends a cue to the iPhone. Double-tap your fingers to press it.")
 
                 Button {
                     Task { await sensors.toggle() }
                 } label: {
-                    Label(sensors.isRunning ? "Stop" : "Start",
+                    Label(sensors.isRunning ? "Stop gestures" : "Start gestures",
                           systemImage: sensors.isRunning ? "stop.fill" : "play.fill")
                 }
                 .tint(sensors.isRunning ? .red : .green)
@@ -48,14 +37,62 @@ struct WatchHomeView: View {
                         .font(.footnote)
                         .foregroundStyle(.red)
                 }
+
+                angles
+                counts
             }
             .padding(.horizontal, 4)
         }
         .navigationTitle("Magic Trick Cam")
     }
 
-    private var heartRateText: String {
-        sensors.heartRate.map { String(Int($0.rounded())) } ?? "--"
+    @ViewBuilder
+    private var reachability: some View {
+        if sensors.isPhoneReachable {
+            Label("iPhone connected", systemImage: "iphone.radiowaves.left.and.right")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+        } else {
+            Label("iPhone not reachable", systemImage: "iphone.slash")
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(.orange)
+                .accessibilityHint("Open Magic Trick Cam on the iPhone. Gestures are not sent until it is reachable.")
+        }
+    }
+
+    private var angles: some View {
+        HStack {
+            angle("Lift", sensors.elevationDegrees)
+            angle("Roll", sensors.rollDegrees)
+        }
+        .font(.footnote.monospacedDigit())
+        .opacity(sensors.isRunning ? 1 : 0.5)
+    }
+
+    private func angle(_ name: String, _ degrees: Double) -> some View {
+        Text("\(name) \(Int(degrees.rounded()))°")
+            .frame(maxWidth: .infinity)
+            .accessibilityLabel("\(name) \(Int(degrees.rounded())) degrees")
+    }
+
+    private var counts: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            ForEach(WristGesture.triggers) { gesture in
+                HStack {
+                    Label(gesture.title, systemImage: gesture.symbol)
+                    Spacer()
+                    Text(sensors.count(of: gesture).formatted())
+                        .monospacedDigit()
+                }
+                .fontWeight(sensors.lastGesture == gesture ? .semibold : .regular)
+                .accessibilityElement(children: .combine)
+            }
+            if sensors.lastGestureDropped {
+                Text("Last cue not sent: iPhone not reachable")
+                    .foregroundStyle(.orange)
+            }
+        }
+        .font(.footnote)
     }
 }
 

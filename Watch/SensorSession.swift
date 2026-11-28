@@ -1,7 +1,7 @@
 //  SensorSession.swift
-//  Heart rate comes from HealthKit and only streams live during a workout session, so Start begins one.
-//  Motion comes from Core Motion at 50 Hz. Every 0.2 s the latest values go to the iPhone.
-//  Stop discards the workout, so demo runs don't fill the person's Health app.
+//  Start begins a workout session, which keeps the app running with the wrist down. Nothing is read from
+//  or saved to Health. Core Motion runs at 50 Hz into GestureDetector; each gesture is sent to the iPhone
+//  the moment it fires, with its own haptic. Every 0.2 s a frame goes too, for the status readout.
 
 import CoreMotion
 import Foundation
@@ -17,33 +17,34 @@ final class SensorSession {
     }
 
     private(set) var state: State = .idle
-    private(set) var heartRate: Double?
     private(set) var intensity: Double = 0
-    private(set) var flicks = 0
-    var isPhoneReachable: Bool { link.isReachable }
+    /// Live angles for tuning, in degrees.
+    private(set) var elevationDegrees: Double = 0
+    private(set) var rollDegrees: Double = 0
+    private(set) var counts: [WristGesture: Int] = [:]
+    private(set) var lastGesture: WristGesture?
+    /// True when the last gesture was dropped because the iPhone wasn't reachable.
+    private(set) var lastGestureDropped = false
+    private(set) var isPhoneReachable = false
 
     private let healthStore = HKHealthStore()
     private let motion = CMMotionManager()
-    private let healthDelegate = HeartRateDelegate()
     private let link = PhoneLink()
     private var session: HKWorkoutSession?
-    private var builder: HKLiveWorkoutBuilder?
     private var sendTask: Task<Void, Never>?
-    private var pitch = 0.0
-    private var roll = 0.0
-    private var pendingGesture: WristGesture?
-    private var lastFlick = Date.distantPast
-
-    /// Rotation speed (rad/s) that counts as a flick, and the quiet time after one.
-    private let flickThreshold = 7.0
-    private let flickCooldown = 0.6
+    private var detector = GestureDetector()
+    /// Identifies this app run; with `sequence` it lets the iPhone ignore a gesture it has already handled.
+    private let source = UUID()
+    private var sequence = 0
 
     init() {
-        healthDelegate.onHeartRate = { [weak self] bpm in self?.heartRate = bpm }
+        link.onReachabilityChange = { [weak self] reachable in self?.isPhoneReachable = reachable }
         link.activate()
     }
 
     var isRunning: Bool { state == .running }
+
+    func count(of gesture: WristGesture) -> Int { counts[gesture, default: 0] }
 
     func toggle() async {
         if isRunning { await stop() } else { await start() }
@@ -54,51 +55,51 @@ final class SensorSession {
         state = .starting
         do {
             guard HKHealthStore.isHealthDataAvailable() else { throw SessionError.noHealthData }
-            try await healthStore.requestAuthorization(
-                toShare: [HKObjectType.workoutType()],
-                read: [HKQuantityType(.heartRate)]
-            )
+            // A workout session needs permission to share workouts; nothing is read, and the workout is never saved.
+            try await healthStore.requestAuthorization(toShare: [HKObjectType.workoutType()], read: [])
             let configuration = HKWorkoutConfiguration()
             configuration.activityType = .other
             configuration.locationType = .unknown
 
             let session = try HKWorkoutSession(healthStore: healthStore, configuration: configuration)
-            let builder = session.associatedWorkoutBuilder()
-            builder.dataSource = HKLiveWorkoutDataSource(healthStore: healthStore, workoutConfiguration: configuration)
-            builder.delegate = healthDelegate
             self.session = session
-            self.builder = builder
+            session.startActivity(with: .now)
 
-            let startDate = Date()
-            session.startActivity(with: startDate)
-            try await builder.beginCollection(at: startDate)
-
+            detector = GestureDetector(handSign: Self.handSign())
             startMotion()
             startSending()
             state = .running
         } catch {
-            await tearDown()
-            state = .failed(error.localizedDescription)
+            tearDown()
+            state = .failed("Raise and turn are off: \(error.localizedDescription) Tap still works while this screen is open.")
         }
     }
 
     func stop() async {
-        await tearDown()
+        tearDown()
         state = .idle
     }
 
-    private func tearDown() async {
+    /// The on-screen button and the double-tap hand gesture. Works without the workout session, while the app is open.
+    func tap() {
+        fire(.tap)
+    }
+
+    private func tearDown() {
         sendTask?.cancel()
         sendTask = nil
         motion.stopDeviceMotionUpdates()
         session?.end()
-        if let builder {
-            try? await builder.endCollection(at: .now)
-            builder.discardWorkout()
-        }
         session = nil
-        builder = nil
-        link.send(frame(), running: false)
+        link.send(frame(armed: false), running: false)
+    }
+
+    /// +1 when the Watch's +x axis points towards the hand: left wrist with crown right, or right wrist with crown left.
+    private static func handSign() -> Double {
+        let device = WKInterfaceDevice.current()
+        let standard = (device.wristLocation == .left && device.crownOrientation == .right)
+            || (device.wristLocation == .right && device.crownOrientation == .left)
+        return standard ? 1 : -1
     }
 
     // MARK: Motion
@@ -117,16 +118,35 @@ final class SensorSession {
         let a = data.userAcceleration
         let magnitude = (a.x * a.x + a.y * a.y + a.z * a.z).squareRoot()
         intensity = intensity * 0.85 + magnitude * 0.15
-        pitch = data.attitude.pitch
-        roll = data.attitude.roll
 
+        let g = data.gravity
         let r = data.rotationRate
-        let spin = (r.x * r.x + r.y * r.y + r.z * r.z).squareRoot()
-        if spin > flickThreshold, Date().timeIntervalSince(lastFlick) > flickCooldown {
-            lastFlick = .now
-            flicks += 1
-            pendingGesture = .flick
-            WKInterfaceDevice.current().play(.click)
+        let gesture = detector.process(
+            gravityX: g.x, gravityY: g.y, gravityZ: g.z,
+            rotationX: r.x, rotationY: r.y, rotationZ: r.z,
+            time: data.timestamp
+        )
+        elevationDegrees = detector.elevation * 180 / .pi
+        rollDegrees = detector.roll * 180 / .pi
+        if let gesture { fire(gesture) }
+    }
+
+    private func fire(_ gesture: WristGesture) {
+        sequence += 1
+        let sent = link.send(GestureEvent(source: source, sequence: sequence, gesture: gesture, date: .now))
+        isPhoneReachable = link.isReachable
+        counts[gesture, default: 0] += 1
+        lastGesture = gesture
+        lastGestureDropped = !sent
+        WKInterfaceDevice.current().play(Self.haptic(for: gesture))
+    }
+
+    private static func haptic(for gesture: WristGesture) -> WKHapticType {
+        switch gesture {
+        case .raise: .directionUp
+        case .turn: .directionDown
+        case .tap: .click
+        case .flick: .retry
         }
     }
 
@@ -136,35 +156,19 @@ final class SensorSession {
         sendTask = Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(for: .milliseconds(200))
-                guard let self else { return }
-                self.link.send(self.frame(), running: true)
-                self.pendingGesture = nil
+                guard let self, !Task.isCancelled else { return }
+                self.link.send(self.frame(armed: true), running: true)
+                self.isPhoneReachable = self.link.isReachable
             }
         }
     }
 
-    private func frame() -> SensorFrame {
-        SensorFrame(date: .now, heartRate: heartRate, intensity: intensity, pitch: pitch, roll: roll, gesture: pendingGesture)
+    private func frame(armed: Bool) -> SensorFrame {
+        SensorFrame(date: .now, intensity: intensity, elevation: detector.elevation, roll: detector.roll, isArmed: armed)
     }
 
     private enum SessionError: LocalizedError {
         case noHealthData
-        var errorDescription: String? { "Health data isn't available on this Watch." }
+        var errorDescription: String? { "Workout sessions aren't available on this Watch." }
     }
-}
-
-/// HealthKit calls this on a background queue; it hands each new heart rate to the main actor.
-nonisolated final class HeartRateDelegate: NSObject, HKLiveWorkoutBuilderDelegate, @unchecked Sendable {
-    var onHeartRate: (@MainActor (Double) -> Void)?
-
-    func workoutBuilder(_ workoutBuilder: HKLiveWorkoutBuilder, didCollectDataOf collectedTypes: Set<HKSampleType>) {
-        let heartRate = HKQuantityType(.heartRate)
-        guard collectedTypes.contains(heartRate),
-              let quantity = workoutBuilder.statistics(for: heartRate)?.mostRecentQuantity() else { return }
-        let bpm = quantity.doubleValue(for: .count().unitDivided(by: .minute()))
-        let handler = onHeartRate
-        Task { @MainActor in handler?(bpm) }
-    }
-
-    func workoutBuilderDidCollectEvent(_ workoutBuilder: HKLiveWorkoutBuilder) {}
 }
