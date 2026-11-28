@@ -291,7 +291,7 @@ private struct WhereStep: View {
     /// Objects are placed with the back camera, which maps the room.
     private var frontCamera: some View {
         Form {
-            Label("Switch to the back camera to place objects.", systemImage: "iphone.rear.camera")
+            Label("Camera: Front. Objects are placed with the back camera.", systemImage: "iphone.rear.camera")
                 .font(Tokens.Typo.body)
                 .foregroundStyle(Tokens.Palette.ink)
                 .fixedSize(horizontal: false, vertical: true)
