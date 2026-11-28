@@ -86,6 +86,10 @@ nonisolated enum WatchMessage {
     static let frameKey = "frame"
     static let runningKey = "running"
     static let gestureKey = "gesture"
+    /// The Watch asks the iPhone to start or stop a performance: the value is `performStart` or `performStop`.
+    static let performKey = "perform"
+    static let performStart = "start"
+    static let performStop = "stop"
     static let gestureSourceKey = "gestureSource"
     static let gestureSequenceKey = "gestureSequence"
     static let gestureDateKey = "gestureDate"

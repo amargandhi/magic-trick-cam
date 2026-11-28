@@ -33,6 +33,10 @@ final class WatchLink {
     private(set) var isReachable = false
     private(set) var wristMoveTakes = 0
     /// Called on the main actor once for each gesture the Watch sends (never for demo data). The app points this at the stage.
+    /// Counts of "start the performance" and "stop" presses on the Watch. The Perform screen watches these,
+    /// so a performance on the back camera can be started from the stage, with the screen facing away.
+    private(set) var performStartRequests = 0
+    private(set) var performStopRequests = 0
     @ObservationIgnored var onGesture: ((WristGesture) -> Void)?
     @ObservationIgnored var onMoveStatus: ((MoveStatus) -> Void)?
 
@@ -52,6 +56,9 @@ final class WatchLink {
         receiver.onMoveStatus = { [weak self] status in
             if case .saved(let takes) = status { self?.wristMoveTakes = takes }
             self?.onMoveStatus?(status)
+        }
+        receiver.onPerform = { [weak self] start in
+            if start { self?.performStartRequests += 1 } else { self?.performStopRequests += 1 }
         }
         receiver.onReachabilityChange = { [weak self] reachable in self?.isReachable = reachable }
         receiver.onPairing = { [weak self] paired, installed in
@@ -149,6 +156,7 @@ nonisolated final class WatchReceiver: NSObject, WCSessionDelegate, @unchecked S
     var onFrame: (@MainActor (SensorFrame) -> Void)?
     var onGesture: (@MainActor (GestureEvent) -> Void)?
     var onMoveStatus: (@MainActor (MoveStatus) -> Void)?
+    var onPerform: (@MainActor (Bool) -> Void)?
     var onReachabilityChange: (@MainActor (Bool) -> Void)?
     var onPairing: (@MainActor (Bool, Bool) -> Void)?
 
@@ -161,6 +169,12 @@ nonisolated final class WatchReceiver: NSObject, WCSessionDelegate, @unchecked S
     }
 
     private func deliver(_ message: [String: Any]) {
+        if let command = message[WatchMessage.performKey] as? String {
+            let handler = onPerform
+            let start = command == WatchMessage.performStart
+            Task { @MainActor in handler?(start) }
+            return
+        }
         if let status = MoveMessage.decodeStatus(message) {
             let handler = onMoveStatus
             Task { @MainActor in handler?(status) }
