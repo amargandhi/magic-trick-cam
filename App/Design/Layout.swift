@@ -36,6 +36,8 @@ nonisolated enum Layout {
     static let recordInner: CGFloat = 58
     static let recordRing: CGFloat = 4
     /// A prop in the setup strip (symbol tile with its name under it).
+    /// How far "Camera: Back" may shrink in the top bar before it would clip.
+    static let cameraNameMinScale: CGFloat = 0.7
     static let propTile: CGFloat = 96
     /// The side of a rendered prop thumbnail, in points (Quick Look renders it at the display scale).
     static let propThumbnail: CGFloat = 96

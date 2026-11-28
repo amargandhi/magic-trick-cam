@@ -100,18 +100,20 @@ struct LiveCameraButton: View {
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: Tokens.Space.xs) {
+            HStack(spacing: compact ? Tokens.Space.xs : Tokens.Space.xxs) {
                 Image(systemName: "arrow.triangle.2.circlepath.camera")
-                    .font(Tokens.Typo.headline)
+                    .font(compact ? Tokens.Typo.headline : Tokens.Typo.subhead)
                 if !compact {
                     Text("Camera: \(store.camera.title)")
                         .font(Tokens.Typo.subhead)
                         .fontWeight(.semibold)
-                        .fixedSize()
+                        // Never clipped: beside the remotes the words tighten, then shrink a little.
+                        .lineLimit(1)
+                        .minimumScaleFactor(Layout.cameraNameMinScale)
                 }
             }
             .foregroundStyle(Tokens.Palette.ink)
-            .padding(.horizontal, compact ? 0 : Tokens.Space.md)
+            .padding(.horizontal, compact ? 0 : Tokens.Space.sm)
             .frame(minWidth: Tokens.Space.touch, minHeight: Tokens.Space.touch)
             .contentShape(Capsule())
         }

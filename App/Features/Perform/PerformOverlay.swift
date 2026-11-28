@@ -169,8 +169,8 @@ struct PerformOverlay: View {
         } else {
             VStack(spacing: Tokens.Space.lg) {
                 VStack(alignment: .leading, spacing: Tokens.Space.xs) {
-                    Text(store.camera == .front ? "Camera: Front. Prop the phone up, screen facing your stage."
-                         : "Camera: Back. Prop the phone up, lenses facing your stage.")
+                    Text(store.camera == .front ? "Prop the phone up, screen facing your stage."
+                         : "Prop the phone up, lenses facing your stage.")
                         .font(Tokens.Typo.subhead)
                         .fontWeight(.semibold)
                         .foregroundStyle(Tokens.Palette.ink)
